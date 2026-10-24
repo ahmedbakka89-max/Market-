@@ -1,0 +1,6 @@
+{
+  "appId": "com.khodra.market",
+  "appName": "المتجر",
+  "webDir": "www",
+  "server": { "androidScheme": "https" }
+}

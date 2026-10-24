@@ -1,0 +1,43 @@
+@import url('https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --color-bg: 243 247 240;
+  --color-primary: 46 110 72;
+  --color-secondary: 222 160 62;
+}
+
+html, body {
+  font-family: 'IBM Plex Sans Arabic', 'Readex Pro', system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: 'Readex Pro', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.leaf-bg {
+  background-color: rgb(var(--color-primary));
+  background-image:
+    radial-gradient(circle at 15% 20%, rgba(255,255,255,0.10) 0, transparent 40%),
+    radial-gradient(circle at 85% 0%, rgba(222,160,62,0.25) 0, transparent 45%),
+    radial-gradient(circle at 70% 120%, rgba(0,0,0,0.18) 0, transparent 50%);
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise { animation: rise 0.45s ease-out both; }
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+.pop { animation: pop 0.3s ease-out; }

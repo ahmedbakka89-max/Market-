@@ -1,0 +1,234 @@
+import { PRODUCTS_CSV_URL, SETTINGS_CSV_URL, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
+
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
+
+// Robust CSV parser (quoted fields, escaped quotes, newlines inside quotes)
+export function parseCSV(text) {
+  const rows = []
+  let row = []
+  let field = ''
+  let inQuotes = false
+  const s = String(text || '').replace(/^\uFEFF/, '')
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (inQuotes) {
+      if (c === '"') {
+        if (s[i + 1] === '"') { field += '"'; i++ } else inQuotes = false
+      } else field += c
+    } else if (c === '"') inQuotes = true
+    else if (c === ',') { row.push(field); field = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++
+      row.push(field); rows.push(row); row = []; field = ''
+    } else field += c
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row) }
+  return rows.filter((r) => r.some((v) => String(v).trim() !== ''))
+}
+
+function toLatinDigits(v) {
+  return String(v ?? '')
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+}
+
+function clean(v) {
+  return String(v ?? '').replace(INVISIBLE, '').trim()
+}
+
+// Clean a price/number: Arabic digits, commas, Arabic separators, spaces
+export function cleanNumber(v) {
+  if (v === null || v === undefined) return 0
+  const s = toLatinDigits(v)
+    .replace(/٫/g, '.')
+    .replace(/[,،٬\s\u00A0\u202F]/g, '')
+    .replace(/[^\d.\-]/g, '')
+  const n = parseFloat(s)
+  return Number.isFinite(n) ? n : 0
+}
+
+// ---------- WhatsApp ----------
+// يقبل: https://wa.me/963..., 00963..., +963 ...  ← يعيد الأرقام فقط
+export function extractWhatsappNumber(value) {
+  let s = toLatinDigits(clean(value))
+  const m = s.match(/wa\.me\/\+?([\d\s\-]+)/i) || s.match(/[?&]phone=\+?([\d\s\-]+)/i)
+  if (m) s = m[1]
+  let digits = s.replace(/\D/g, '')
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  return digits
+}
+
+export function buildWhatsappLink(number, text) {
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`
+}
+
+// ---------- Images (from the sheet column only) ----------
+export function driveId(url) {
+  const u = String(url || '').trim()
+  if (!/google\.com|googleusercontent\.com/.test(u)) return ''
+  let m = u.match(/\/file\/d\/([^/?#]+)/)
+  if (!m) m = u.match(/[?&]id=([^&#]+)/)
+  if (!m) m = u.match(/googleusercontent\.com\/d\/([^/?#=]+)/)
+  return m ? m[1] : ''
+}
+
+// drive.google.com/file/d/ID/view → https://drive.google.com/uc?export=view&id=ID
+export function driveToDirect(url) {
+  const u = clean(url)
+  if (!u) return ''
+  const id = driveId(u)
+  if (id) return `https://drive.google.com/uc?export=view&id=${id}`
+  return u
+}
+
+// Same file, display-friendly variants tried in order before the fallback icon
+export function imageCandidates(url) {
+  const u = String(url || '').trim()
+  if (!u) return []
+  const id = driveId(u)
+  if (!id) return [u]
+  return [
+    `https://drive.google.com/thumbnail?id=${id}&sz=w1000`,
+    `https://lh3.googleusercontent.com/d/${id}=w1000`,
+    `https://drive.google.com/uc?export=view&id=${id}`,
+  ]
+}
+
+// ---------- Fetch ----------
+async function getText(url) {
+  // headers=1: الصف الأول فقط عناوين (يمنع دمج صفوف البيانات في العنوان)
+  const res = await fetch(url + '&headers=1&_ts=' + Date.now(), { cache: 'no-store' })
+  if (!res.ok) {
+    const e = new Error('HTTP ' + res.status); e.status = res.status; throw e
+  }
+  const t = await res.text()
+  if (/^\s*<(!doctype|html)/i.test(t)) {
+    const e = new Error('NOT_PUBLIC'); e.code = 'NOT_PUBLIC'; throw e
+  }
+  return t
+}
+
+export async function loadProducts() {
+  const rows = parseCSV(await getText(PRODUCTS_CSV_URL))
+  const list = []
+  rows.forEach((r, idx) => {
+    const name = clean(r[1])
+    if (!name) return
+    if (name === 'الاسم' || clean(r[7]) === 'متوفر') return // header row
+    if (clean(r[7]) !== 'نعم') return
+    list.push({
+      id: clean(r[0]) || `p${idx}`,
+      name,
+      category: clean(r[2]) || 'أخرى',
+      price: cleanNumber(r[3]),
+      unit: clean(r[4]),
+      description: clean(r[5]),
+      image: driveToDirect(r[6]),
+    })
+  })
+  return list
+}
+
+export async function loadSettings() {
+  const rows = parseCSV(await getText(SETTINGS_CSV_URL))
+  const out = {}
+  rows.forEach((r) => {
+    const k = clean(r[0]).toLowerCase().replace(/\s+/g, '_')
+    if (!k || k === 'الإعداد' || k === 'الاعداد') return
+    out[k] = clean(r[1])
+  })
+  return out
+}
+
+export const REQUIRED_SETTINGS = [
+  'shop_name', 'shop_whatsapp', 'shamcash_qr', 'shamcash_holder', 'currency', 'delivery_fee', 'min_order',
+]
+
+export function missingSettings(raw = {}) {
+  return REQUIRED_SETTINGS.filter((k) => !clean(raw[k]))
+}
+
+export function parseCategories(value) {
+  const v = clean(value)
+  if (!v) return null
+  const list = v.split(/[,،]/).map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  return list.length ? list : null
+}
+
+export function normalizeSettings(raw = {}) {
+  return {
+    shopName: clean(raw.shop_name),
+    whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
+    shamCode: clean(raw.shamcash_qr),
+    shamHolder: clean(raw.shamcash_holder),
+    currency: clean(raw.currency),
+    deliveryFee: cleanNumber(raw.delivery_fee),
+    minOrder: cleanNumber(raw.min_order),
+    categories: parseCategories(raw.categories),
+  }
+}
+
+// ---------- Categories ----------
+export function normCat(s) {
+  return String(s || '').replace(INVISIBLE, '').replace(/\s+/g, ' ').trim().replace(/[أإآ]/g, 'ا')
+}
+
+// Settings order first (even empty ones), then any extra category found in products
+export function buildCategories(products, list) {
+  const base = list && list.length ? list : DEFAULT_CATEGORIES
+  const order = []
+  const map = new Map()
+  const add = (name) => {
+    const key = normCat(name)
+    if (!key) return null
+    if (!map.has(key)) {
+      map.set(key, { key, name: String(name).replace(/\s+/g, ' ').trim(), items: [] })
+      order.push(key)
+    }
+    return map.get(key)
+  }
+  base.forEach(add)
+  products.forEach((p) => {
+    const c = add(p.category || 'أخرى')
+    if (c) c.items.push(p)
+  })
+  return order.map((k) => map.get(k))
+}
+
+// ---------- Device cache (last successful sheet data) ----------
+export function readCache() {
+  try {
+    const v = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null')
+    return v && typeof v === 'object' ? v : null
+  } catch {
+    return null
+  }
+}
+
+export function writeCache(patch) {
+  try {
+    const cur = readCache() || {}
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...cur, ...patch }))
+  } catch { /* storage full or blocked — ignore */ }
+}
+
+export const DEMO_PRODUCTS = [
+  { id: 'd1', name: 'طماطم', category: 'الخضار والفواكه', price: 0, unit: 'كغ', description: '', image: '' },
+  { id: 'd2', name: 'خيار', category: 'الخضار والفواكه', price: 0, unit: 'كغ', description: '', image: '' },
+  { id: 'd3', name: 'تفاح', category: 'الخضار والفواكه', price: 0, unit: 'كغ', description: '', image: '' },
+  { id: 'd4', name: 'خبز', category: 'المخبوزات', price: 0, unit: 'ربطة', description: '', image: '' },
+]
+
+export function fmt(n) {
+  return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })
+}
+
+export function fmtTime(ts) {
+  if (!ts) return ''
+  try {
+    const d = new Date(ts)
+    return d.toLocaleString('ar', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  } catch {
+    return ''
+  }
+}

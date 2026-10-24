@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" translate="no">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="google" content="notranslate" />
+    <title>المتجر</title>
+    <meta name="theme-color" content="#2E6E48" />
+    <link rel="stylesheet" href="./assets/app.css" />
+    <style>
+      :root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+      html { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+      html, body { overscroll-behavior: none; margin: 0; height: 100%; }
+      body { min-height: 100dvh; overflow: hidden; background: rgb(var(--color-bg, 243 247 240)); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+      input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+      #app-shell { display: contents; }
+      #app-shell > #root { position: fixed; top: 0; left: 0; right: 0; bottom: 0; }
+      #boot { font-family: system-ui, sans-serif; color: #2E6E48; text-align: center; padding-top: 40vh; font-size: 18px; }
+    </style>
+  </head>
+  <body>
+    <div id="app-shell"><div id="root"><div id="boot">جارِ التحميل…</div></div></div>
+    <script>
+      // يعرض أي خطأ على الشاشة بدل الشاشة البيضاء
+      window.addEventListener('error', function (e) {
+        var b = document.getElementById('boot');
+        if (b) { b.style.cssText = 'padding:24px;text-align:left;direction:ltr;color:#b91c1c;font:13px monospace;white-space:pre-wrap'; b.textContent = 'Error: ' + (e.message || '') + ' ' + (e.filename || '') + ':' + (e.lineno || ''); }
+      });
+    </script>
+    <script defer src="./assets/app.js"></script>
+  </body>
+</html>
