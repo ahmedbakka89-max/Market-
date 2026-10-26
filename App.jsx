@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ShoppingCart, RefreshCw, WifiOff, X, Leaf, AlertTriangle, Clock, Code2 } from 'lucide-react'
+import { ShoppingCart, RefreshCw, WifiOff, X, Leaf, AlertTriangle, Clock, Code2, Search } from 'lucide-react'
 import DeveloperSheet from './DeveloperSheet'
 import { DEVELOPER } from './config'
 import ProductCard from './ProductCard'
@@ -9,7 +9,7 @@ import SentScreen from './SentScreen'
 import { readPending, clearPending } from './external'
 import {
   loadProducts, loadSettings, normalizeSettings, missingSettings, buildCategories,
-  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime,
+  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct,
 } from './store'
 
 export default function App() {
@@ -27,6 +27,7 @@ export default function App() {
   const [bump, setBump] = useState(0)
   const [devOpen, setDevOpen] = useState(false)
   const [pending, setPending] = useState(readPending)
+  const [query, setQuery] = useState('')
 
   const scrollRef = useRef(null)
   const sectionRefs = useRef({})
@@ -89,6 +90,21 @@ export default function App() {
   useEffect(() => {
     if (categories.length && !categories.find((c) => c.key === activeCat)) setActiveCat(categories[0].key)
   }, [categories, activeCat])
+
+  const searching = query.trim().length > 0
+  const results = useMemo(() => {
+    if (!searching) return []
+    const seen = new Set()
+    const out = []
+    for (const c of categories) {
+      for (const p of c.items) {
+        if (!seen.has(p.id) && matchProduct(p, query)) { seen.add(p.id); out.push(p) }
+      }
+    }
+    return out
+  }, [categories, query, searching])
+
+  useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [searching])
 
   const items = useMemo(
     () => products.filter((p) => cart[p.id] > 0).map((p) => ({ product: p, qty: cart[p.id] })),
@@ -161,15 +177,11 @@ export default function App() {
         <div className="max-w-6xl mx-auto w-full px-4 md:px-8 pt-4 pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 rounded-2xl bg-white text-primary shadow-sm flex items-center justify-center shrink-0">
                 <Leaf size={26} />
               </div>
               <div className="min-w-0">
-                {status === 'loading' && !settings.shopName ? (
-                  <div className="h-6 w-32 bg-white/20 rounded-lg animate-pulse" />
-                ) : (
-                  <h1 className="font-display font-bold text-2xl md:text-3xl truncate">{settings.shopName || 'المتجر'}</h1>
-                )}
+                <h1 className="font-display font-bold text-2xl md:text-3xl truncate">{settings.shopName}</h1>
                 <p className="text-white/75 text-xs md:text-sm mt-0.5">
                   {settings.minOrder > 0 && `الحد الأدنى ${fmt(settings.minOrder)} ${settings.currency}`}
                   {settings.minOrder > 0 && settings.deliveryFee > 0 && ' · '}
@@ -191,14 +203,38 @@ export default function App() {
             >
               <ShoppingCart size={22} />
               {count > 0 && (
-                <span key={bump} className="pop absolute -top-1 -left-1 min-w-[22px] h-[22px] px-1 rounded-full bg-secondary text-stone-900 text-xs font-bold flex items-center justify-center">{count}</span>
+                <span key={bump} className="pop absolute -top-1 -left-1 min-w-[22px] h-[22px] px-1 rounded-full bg-white text-primary shadow text-xs font-bold flex items-center justify-center">{count}</span>
               )}
             </button>
             </div>
           </div>
 
+          {/* Search */}
+          <div className="mt-4 relative">
+            <Search size={20} className="absolute right-4 top-1/2 -translate-y-1/2 text-primary/60 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+              enterKeyHint="search"
+              placeholder="ابحث عن منتج..."
+              aria-label="بحث"
+              className="w-full h-12 rounded-2xl bg-white text-stone-800 placeholder:text-stone-400 text-base pr-12 pl-12 shadow-sm outline-none focus:ring-2 focus:ring-white/70 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery('')}
+                aria-label="مسح البحث"
+                className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center hover:bg-primary/20"
+              >
+                <X size={18} />
+              </button>
+            )}
+          </div>
+
           {/* Category bar */}
-          {status !== 'loading' && categories.length > 0 && (
+          {status !== 'loading' && !searching && categories.length > 0 && (
             <nav className="mt-4 -mx-4 md:mx-0 px-4 md:px-0 flex gap-2 overflow-x-auto no-scrollbar">
               {categories.map((c) => (
                 <button
@@ -293,14 +329,47 @@ export default function App() {
               </div>
             )}
 
-            {status !== 'loading' && categories.map((c, ci) => (
+            {status !== 'loading' && searching && (
+              <section className={`mb-7 ${demo ? 'opacity-60' : ''}`}>
+                <h2 className="font-display font-bold text-xl text-stone-800 mb-3 flex items-center gap-2">
+                  <span className="w-1.5 h-6 rounded-full bg-primary" />
+                  نتائج البحث
+                  <span className="text-sm font-medium text-stone-400">({results.length})</span>
+                </h2>
+                {results.length === 0 ? (
+                  <div className="rounded-3xl bg-white border-2 border-dashed border-primary/20 py-10 px-4 flex flex-col items-center gap-3 text-center">
+                    <Search size={30} className="text-primary/50" />
+                    <p className="font-display font-semibold text-stone-700">لا توجد نتائج لـ «{query.trim()}»</p>
+                    <button onClick={() => setQuery('')} className="h-11 px-5 rounded-2xl bg-primary text-white font-semibold hover:brightness-110 active:scale-[0.97]">
+                      مسح البحث
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4">
+                    {results.map((p, i) => (
+                      <ProductCard
+                        key={p.id}
+                        product={p}
+                        qty={cart[p.id] || 0}
+                        currency={settings.currency}
+                        onAdd={() => inc(p)}
+                        onDec={() => dec(p)}
+                        delay={Math.min(i, 8) * 40}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {status !== 'loading' && !searching && categories.map((c, ci) => (
               <section
                 key={c.key}
                 ref={(el) => { sectionRefs.current[c.key] = el }}
                 className={`mb-7 ${demo ? 'opacity-60' : ''}`}
               >
                 <h2 className="font-display font-bold text-xl text-stone-800 mb-3 flex items-center gap-2">
-                  <span className="w-1.5 h-6 rounded-full bg-secondary" />
+                  <span className="w-1.5 h-6 rounded-full bg-primary" />
                   {c.name}
                 </h2>
                 {c.items.length === 0 ? (

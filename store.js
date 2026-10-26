@@ -1,5 +1,7 @@
 import { PRODUCTS_CSV_URL, SETTINGS_CSV_URL, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
 
+export const DEFAULT_SHOP_NAME = 'أيلول'
+
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
 
 // Robust CSV parser (quoted fields, escaped quotes, newlines inside quotes)
@@ -157,7 +159,7 @@ export function parseCategories(value) {
 
 export function normalizeSettings(raw = {}) {
   return {
-    shopName: clean(raw.shop_name),
+    shopName: clean(raw.shop_name) || DEFAULT_SHOP_NAME,
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
     shamCode: clean(raw.shamcash_qr),
     shamHolder: clean(raw.shamcash_holder),
@@ -231,4 +233,25 @@ export function fmtTime(ts) {
   } catch {
     return ''
   }
+}
+
+// ---------- البحث ----------
+// توحيد الحروف العربية: حذف التشكيل والتطويل، أ إ آ ← ا، ى ← ي، ة ← ه
+export function normSearch(v) {
+  return toLatinDigits(clean(v))
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// يطابق إذا وُجدت كل كلمات البحث في اسم المنتج أو وصفه أو قسمه
+export function matchProduct(p, query) {
+  const q = normSearch(query)
+  if (!q) return true
+  const hay = normSearch(`${p.name} ${p.description || ''} ${p.category || ''}`)
+  return q.split(' ').every((t) => hay.includes(t))
 }
