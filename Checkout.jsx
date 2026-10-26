@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   ArrowRight, User, Phone, MapPin, Wallet, Banknote,
-  Copy, Check, Send, Info, ClipboardPaste, StickyNote, Hash,
+  Copy, Check, Send, Info, ClipboardPaste, StickyNote, Hash, LocateFixed, Loader2, RefreshCw, AlertTriangle,
 } from 'lucide-react'
 import ProductImage from './ProductImage'
 import { fmt } from './store'
@@ -23,6 +23,9 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
   const [sent, setSent] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
   const [pasteOk, setPasteOk] = useState(canReadClipboard)
+  const [gps, setGps] = useState(null) // { lat, lng, acc }
+  const [locBusy, setLocBusy] = useState(false)
+  const [locError, setLocError] = useState('')
 
   const flashCopied = (key) => { setCopiedKey(key); setTimeout(() => setCopiedKey(''), 1800) }
 
@@ -36,10 +39,36 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
     if (t.trim()) setAddress(t.trim())
   }
 
+  const gpsLink = gps ? `https://maps.google.com/?q=${gps.lat.toFixed(6)},${gps.lng.toFixed(6)}` : ''
+
+  const locate = () => {
+    setLocError('')
+    if (!navigator.geolocation) { setLocError('unsupported'); return }
+    setLocBusy(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGps({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 0) })
+        setLocBusy(false)
+      },
+      (err) => {
+        setLocBusy(false)
+        setLocError(err && err.code === 1 ? 'denied' : err && err.code === 3 ? 'timeout' : 'unavailable')
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    )
+  }
+
+  const LOC_MSG = {
+    denied: 'لم يُسمح بالوصول للموقع. فعّل إذن الموقع للتطبيق من إعدادات الهاتف، أو اكتب عنوانك بالأسفل.',
+    timeout: 'استغرق تحديد الموقع وقتاً طويلاً. تأكد من تشغيل GPS وحاول مجدداً، أو اكتب عنوانك بالأسفل.',
+    unavailable: 'تعذّر تحديد موقعك. تأكد من تشغيل الموقع (GPS) وحاول مجدداً، أو اكتب عنوانك بالأسفل.',
+    unsupported: 'جهازك لا يدعم تحديد الموقع. اكتب عنوانك بالأسفل.',
+  }
+
   const errors = {
     name: !name.trim(),
     phone: phone.replace(/[^\d٠-٩]/g, '').length < 7,
-    address: !address.trim(),
+    address: !gps && !address.trim(),
     txn: method === 'shamcash' && !txn.trim(),
     whatsapp: !whatsapp,
   }
@@ -64,7 +93,8 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
     lines.push(`طريقة الدفع: ${method === 'shamcash' ? 'شام كاش' : 'الدفع عند الاستلام'}`)
     if (method === 'shamcash') lines.push(`رقم العملية: ${txn.trim()}`)
     lines.push('')
-    lines.push(`الموقع / العنوان: ${address.trim()}`)
+    if (gps) lines.push(`الموقع على الخريطة: ${gpsLink}`)
+    if (address.trim()) lines.push(`${gps ? 'العنوان' : 'الموقع / العنوان'}: ${address.trim()}`)
     if (notes.trim()) lines.push(`ملاحظات للعنوان: ${notes.trim()}`)
     return lines.join('\n')
   }
@@ -135,8 +165,46 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
               </label>
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="flex items-center gap-1.5 text-sm text-stone-600"><MapPin size={15} /> رابط موقعك أو عنوانك <span className="text-red-500">*</span></span>
+                <span className="flex items-center gap-1.5 text-sm text-stone-600 mb-1.5"><MapPin size={15} /> موقعك <span className="text-red-500">*</span></span>
+
+                {gps ? (
+                  <div className="rounded-2xl border-2 border-primary/30 bg-primary/5 p-3.5">
+                    <div className="flex items-center gap-2 text-primary font-display font-semibold">
+                      <Check size={18} /> تم تحديد موقعك
+                      {gps.acc > 0 && <span className="text-xs font-medium text-stone-500">(دقة ≈ {gps.acc} م)</span>}
+                    </div>
+                    <p dir="ltr" className="mt-1.5 text-xs text-stone-500 truncate text-right">{gpsLink}</p>
+                    <button
+                      type="button"
+                      onClick={locate}
+                      disabled={locBusy}
+                      className="mt-2.5 h-10 px-3.5 rounded-xl bg-white border border-primary/30 text-primary text-sm font-semibold flex items-center gap-1.5 hover:bg-primary/5 active:scale-[0.97] disabled:opacity-60"
+                    >
+                      {locBusy ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={15} />} إعادة التحديد
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={locate}
+                    disabled={locBusy}
+                    className={`w-full h-14 rounded-2xl bg-primary text-white font-display font-semibold text-base flex items-center justify-center gap-2.5 hover:brightness-110 active:scale-[0.98] transition disabled:opacity-70 ${
+                      tried && errors.address ? 'ring-2 ring-red-300' : ''
+                    }`}
+                  >
+                    {locBusy ? <><Loader2 size={20} className="animate-spin" /> جاري تحديد موقعك...</> : <><LocateFixed size={20} /> تحديد موقعي</>}
+                  </button>
+                )}
+
+                {locError && (
+                  <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed p-2.5 flex items-start gap-2">
+                    <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+                    <span>{LOC_MSG[locError]}</span>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between mt-3 mb-1.5">
+                  <span className="text-sm text-stone-600">{gps ? 'العنوان بالتفصيل (اختياري)' : 'أو اكتب عنوانك / الصق رابط موقعك'}</span>
                   {pasteOk && (
                     <button
                       type="button"
@@ -151,14 +219,14 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   rows={2}
-                  placeholder="الصق رابط خرائط جوجل أو اكتب عنوانك بالتفصيل"
+                  placeholder={gps ? 'مثال: حي المزة، شارع ...' : 'اكتب عنوانك بالتفصيل أو الصق رابط خرائط جوجل'}
                   className={`w-full rounded-2xl bg-white border-2 px-4 py-3 text-base outline-none transition focus:border-primary resize-none ${
                     tried && errors.address ? 'border-red-300' : 'border-stone-200'
                   }`}
                 />
-                <p className="text-xs text-stone-500 mt-1.5 leading-relaxed">
-                  افتح خرائط جوجل، اضغط على موقعك ثم مشاركة، انسخ الرابط والصقه هنا
-                </p>
+                {tried && errors.address && (
+                  <p className="text-xs text-red-600 mt-1.5">اضغط "تحديد موقعي" أو اكتب عنوانك.</p>
+                )}
               </div>
 
               <label className="block">

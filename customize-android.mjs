@@ -28,3 +28,21 @@ try {
 } catch (e) {
   console.log('manifest step skipped:', e.message)
 }
+
+// صلاحيات الموقع (لزر "تحديد موقعي")
+try {
+  const f = 'android/app/src/main/AndroidManifest.xml'
+  let m = fs.readFileSync(f, 'utf8')
+  if (!m.includes('ACCESS_FINE_LOCATION')) {
+    const perms =
+      '\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />' +
+      '\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />' +
+      '\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />'
+    const re = /(<uses-permission[^>]*android\.permission\.INTERNET[^>]*\/>)/
+    m = re.test(m) ? m.replace(re, `$1${perms}`) : m.replace('</manifest>', `${perms}\n</manifest>`)
+    fs.writeFileSync(f, m)
+  }
+  console.log('location permissions: done')
+} catch (e) {
+  console.log('location permissions skipped:', e.message)
+}

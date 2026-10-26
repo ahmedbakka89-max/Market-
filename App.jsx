@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ShoppingCart, RefreshCw, WifiOff, X, Leaf, AlertTriangle, Clock, Code2, Search } from 'lucide-react'
+import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Search, CloudRain, Droplet } from 'lucide-react'
 import DeveloperSheet from './DeveloperSheet'
 import { DEVELOPER } from './config'
 import ProductCard from './ProductCard'
@@ -9,7 +9,7 @@ import SentScreen from './SentScreen'
 import { readPending, clearPending } from './external'
 import {
   loadProducts, loadSettings, normalizeSettings, missingSettings, buildCategories,
-  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct,
+  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct, BRAND,
 } from './store'
 
 export default function App() {
@@ -173,16 +173,23 @@ export default function App() {
   return (
     <div className="h-full flex flex-col">
       {/* Header */}
-      <header className="shrink-0 leaf-bg text-white pt-[env(safe-area-inset-top)] rounded-b-[2rem] shadow-lg shadow-primary/20 relative z-20">
-        <div className="max-w-6xl mx-auto w-full px-4 md:px-8 pt-4 pb-3">
+      <header className="shrink-0 leaf-bg text-white pt-[env(safe-area-inset-top)] rounded-b-[2rem] shadow-lg shadow-primary/20 relative z-20 overflow-hidden">
+        <div className="rain" aria-hidden="true" />
+        <div className="relative max-w-6xl mx-auto w-full px-4 md:px-8 pt-4 pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 rounded-2xl bg-white text-primary shadow-sm flex items-center justify-center shrink-0">
-                <Leaf size={26} />
+                <CloudRain size={27} />
               </div>
               <div className="min-w-0">
-                <h1 className="font-display font-bold text-2xl md:text-3xl truncate">{settings.shopName}</h1>
-                <p className="text-white/75 text-xs md:text-sm mt-0.5">
+                <div className="flex items-end gap-2 leading-none">
+                  <h1 className="font-brand text-[2.1rem] md:text-5xl text-white leading-none pt-1 drop-shadow-sm">{BRAND.name}</h1>
+                  <span className="font-display font-semibold text-sm md:text-base text-white/95 pb-1 flex items-center gap-1">
+                    <Droplet size={11} className="drop-bob fill-white" />
+                    {BRAND.tag}
+                  </span>
+                </div>
+                <p className="text-white/80 text-xs md:text-sm mt-1">
                   {settings.minOrder > 0 && `الحد الأدنى ${fmt(settings.minOrder)} ${settings.currency}`}
                   {settings.minOrder > 0 && settings.deliveryFee > 0 && ' · '}
                   {settings.deliveryFee > 0 && `التوصيل ${fmt(settings.deliveryFee)} ${settings.currency}`}

@@ -1,6 +1,7 @@
 import { PRODUCTS_CSV_URL, SETTINGS_CSV_URL, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
 
-export const DEFAULT_SHOP_NAME = 'أيلول'
+export const BRAND = { name: 'أيلول', tag: 'للتسوق' }
+export const DEFAULT_SHOP_NAME = `${BRAND.name} ${BRAND.tag}`
 
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
 
@@ -143,7 +144,7 @@ export async function loadSettings() {
 }
 
 export const REQUIRED_SETTINGS = [
-  'shop_name', 'shop_whatsapp', 'shamcash_qr', 'shamcash_holder', 'currency', 'delivery_fee', 'min_order',
+  'shop_whatsapp', 'shamcash_qr', 'shamcash_holder', 'currency', 'delivery_fee', 'min_order',
 ]
 
 export function missingSettings(raw = {}) {
@@ -159,7 +160,7 @@ export function parseCategories(value) {
 
 export function normalizeSettings(raw = {}) {
   return {
-    shopName: clean(raw.shop_name) || DEFAULT_SHOP_NAME,
+    shopName: DEFAULT_SHOP_NAME, // الاسم هوية ثابتة في التطبيق
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
     shamCode: clean(raw.shamcash_qr),
     shamHolder: clean(raw.shamcash_holder),
