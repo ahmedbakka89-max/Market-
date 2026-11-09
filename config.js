@@ -1,21 +1,22 @@
 // ============================================================
-//  روابط جدول Google Sheets — غيّرها هنا فقط
+//  إعدادات المتجر — غيّرها هنا فقط عند بناء نسخة لمتجر جديد
 // ============================================================
-export const PRODUCTS_CSV_URL =
-  'https://docs.google.com/spreadsheets/d/1s8N1y24XeWXnXhEewnMhpP5Gq5pa5rc5J3e1fNh7WGI/gviz/tq?tqx=out:csv&sheet=%D8%A7%D9%84%D9%85%D9%86%D8%AA%D8%AC%D8%A7%D8%AA'
 
-export const SETTINGS_CSV_URL =
-  'https://docs.google.com/spreadsheets/d/1s8N1y24XeWXnXhEewnMhpP5Gq5pa5rc5J3e1fNh7WGI/gviz/tq?tqx=out:csv&sheet=%D8%A7%D9%84%D8%A5%D8%B9%D8%AF%D8%A7%D8%AF%D8%A7%D8%AA'
+// معرّف جدول Google Sheets الذي يقرأ منه العملاء (الجزء بين /d/ و /edit في رابط الجدول)
+export const SHEET_ID = '1s8N1y24XeWXnXhEewnMhpP5Gq5pa5rc5J3e1fNh7WGI'
 
-// معلومات المطور (تبويب "المطور")
+// رابط السكربت (تطبيق الويب المنشور). اتركه فارغاً ليُدخله صاحب المتجر من لوحة التحكم
+export const DEFAULT_SCRIPT_URL = ''
+
+// معلومات المطور (قسم "عن التطبيق والمطور")
 export const DEVELOPER = {
-  name: 'أبو المجد',
+  name: 'أحمد محمد فريد بكا',
   whatsapp: 'https://wa.me/963962653413',
   email: 'ahmed.bakka89@gmail.com',
 }
 
-// مفتاح حفظ آخر بيانات ناجحة على الجهاز (للعرض عند انقطاع الإنترنت)
-export const CACHE_KEY = 'khodra_sheet_cache_v1'
+// مفتاح حفظ آخر بيانات ناجحة على الجهاز (يُضاف له معرّف الجدول حتى لا تختلط بيانات المتاجر)
+export const CACHE_KEY = 'khodra_sheet_cache_v2'
 
 // تُستخدم فقط إذا لم يوجد المفتاح categories في ورقة الإعدادات
 export const DEFAULT_CATEGORIES = [

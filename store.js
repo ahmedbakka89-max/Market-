@@ -1,4 +1,4 @@
-import { PRODUCTS_CSV_URL, SETTINGS_CSV_URL, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
+import { SHEET_ID, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
 
 export const BRAND = { name: 'أيلول', tag: 'للتسوق' }
 export const DEFAULT_SHOP_NAME = `${BRAND.name} ${BRAND.tag}`
@@ -97,6 +97,34 @@ export function imageCandidates(url) {
   ]
 }
 
+// ---------- الجدول الحالي ----------
+const LS_SHEET = 'khodra_sheet_override'
+
+// يقبل رابط جدول كاملاً أو المعرّف وحده
+export function parseSheetId(v) {
+  const s = String(v || '').trim()
+  const m = s.match(/\/d\/([a-zA-Z0-9_-]{20,})/)
+  if (m) return m[1]
+  return /^[a-zA-Z0-9_-]{20,}$/.test(s) ? s : ''
+}
+
+export function getSheetId() {
+  try { return localStorage.getItem(LS_SHEET) || SHEET_ID } catch { return SHEET_ID }
+}
+
+export function hasSheetOverride() {
+  try { return !!localStorage.getItem(LS_SHEET) } catch { return false }
+}
+
+export function setSheetOverride(id) {
+  try { if (id) localStorage.setItem(LS_SHEET, id); else localStorage.removeItem(LS_SHEET) } catch { /* ignore */ }
+}
+
+export const sheetCsvUrl = (name) =>
+  `https://docs.google.com/spreadsheets/d/${getSheetId()}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(name)}`
+
+export const sheetEditUrl = () => `https://docs.google.com/spreadsheets/d/${getSheetId()}/edit`
+
 // ---------- Fetch ----------
 async function getText(url) {
   // headers=1: الصف الأول فقط عناوين (يمنع دمج صفوف البيانات في العنوان)
@@ -112,7 +140,7 @@ async function getText(url) {
 }
 
 export async function loadProducts() {
-  const rows = parseCSV(await getText(PRODUCTS_CSV_URL))
+  const rows = parseCSV(await getText(sheetCsvUrl('المنتجات')))
   const list = []
   rows.forEach((r, idx) => {
     const name = clean(r[1])
@@ -133,7 +161,7 @@ export async function loadProducts() {
 }
 
 export async function loadSettings() {
-  const rows = parseCSV(await getText(SETTINGS_CSV_URL))
+  const rows = parseCSV(await getText(sheetCsvUrl('الإعدادات')))
   const out = {}
   rows.forEach((r) => {
     const k = clean(r[0]).toLowerCase().replace(/\s+/g, '_')
@@ -158,9 +186,39 @@ export function parseCategories(value) {
   return list.length ? list : null
 }
 
+// ---------- ألوان ----------
+export function isHexColor(v) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(v || '').trim())
+}
+
+export function hexToTriplet(hex) {
+  const h = String(hex).trim().slice(1)
+  return `${parseInt(h.slice(0, 2), 16)} ${parseInt(h.slice(2, 4), 16)} ${parseInt(h.slice(4, 6), 16)}`
+}
+
+// سطوع نسبي 0..1 — الألوان الفاتحة جداً تجعل الكتابة البيضاء غير مقروءة
+export function luminance(hex) {
+  const h = String(hex).trim().slice(1)
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(h.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 export function normalizeSettings(raw = {}) {
+  const storeName = clean(raw.store_name)
+  const color = clean(raw.primary_color)
   return {
-    shopName: DEFAULT_SHOP_NAME, // الاسم هوية ثابتة في التطبيق
+    // الافتراضي: هوية أيلول للتسوق. إذا حدّد صاحب المتجر اسماً من لوحة التحكم يُستخدم بدلاً منه
+    shopName: storeName || DEFAULT_SHOP_NAME,
+    storeName,
+    storeDesc: clean(raw.store_desc),
+    storePhone: clean(raw.store_phone),
+    storeAddress: clean(raw.store_address),
+    storeLogo: clean(raw.store_logo),
+    primaryColor: isHexColor(color) && luminance(color) < 0.55 ? color : '',
+    storeId: clean(raw.store_id),
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
     shamCode: clean(raw.shamcash_qr),
     shamHolder: clean(raw.shamcash_holder),
@@ -199,9 +257,11 @@ export function buildCategories(products, list) {
 }
 
 // ---------- Device cache (last successful sheet data) ----------
+const cacheKey = () => `${CACHE_KEY}_${getSheetId()}`
+
 export function readCache() {
   try {
-    const v = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null')
+    const v = JSON.parse(localStorage.getItem(cacheKey()) || 'null')
     return v && typeof v === 'object' ? v : null
   } catch {
     return null
@@ -211,7 +271,7 @@ export function readCache() {
 export function writeCache(patch) {
   try {
     const cur = readCache() || {}
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...cur, ...patch }))
+    localStorage.setItem(cacheKey(), JSON.stringify({ ...cur, ...patch }))
   } catch { /* storage full or blocked — ignore */ }
 }
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Search, CloudRain, Droplet } from 'lucide-react'
 import DeveloperSheet from './DeveloperSheet'
+import Admin from './Admin'
+import ProductImage from './ProductImage'
 import { DEVELOPER } from './config'
 import ProductCard from './ProductCard'
 import CartPanel from './CartPanel'
@@ -9,7 +11,7 @@ import SentScreen from './SentScreen'
 import { readPending, clearPending } from './external'
 import {
   loadProducts, loadSettings, normalizeSettings, missingSettings, buildCategories,
-  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct, BRAND,
+  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct, BRAND, hexToTriplet,
 } from './store'
 
 export default function App() {
@@ -26,6 +28,7 @@ export default function App() {
   const [activeCat, setActiveCat] = useState('')
   const [bump, setBump] = useState(0)
   const [devOpen, setDevOpen] = useState(false)
+  const [adminOpen, setAdminOpen] = useState(false)
   const [pending, setPending] = useState(readPending)
   const [query, setQuery] = useState('')
 
@@ -38,9 +41,11 @@ export default function App() {
     document.documentElement.lang = 'ar'
   }, [])
 
-  const load = useCallback(async () => {
-    setStatus('loading')
+  const lastLoad = useRef(0)
+  const load = useCallback(async (silent = false) => {
+    if (silent !== true) setStatus('loading')
     setErrCode('')
+    lastLoad.current = Date.now()
     const [p, s] = await Promise.allSettled([loadProducts(), loadSettings()])
     const cache = readCache()
 
@@ -76,11 +81,33 @@ export default function App() {
 
   useEffect(() => { load() }, [load])
 
+  // مزامنة تلقائية: عند عودة الإنترنت، وعند العودة للتطبيق بعد أكثر من دقيقة
+  useEffect(() => {
+    const onOnline = () => load(true)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoad.current > 60000) load(true)
+    }
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [load])
+
   const settings = useMemo(() => normalizeSettings(rawSettings), [rawSettings])
   // اسم البرنامج من shop_name في الجدول
   useEffect(() => {
     if (settings.shopName) document.title = settings.shopName
   }, [settings.shopName])
+
+  useEffect(() => {
+    const root = document.documentElement
+    if (settings.primaryColor) root.style.setProperty('--color-primary', hexToTriplet(settings.primaryColor))
+    else root.style.removeProperty('--color-primary')
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', settings.primaryColor || '#2E6E48')
+  }, [settings.primaryColor])
 
   const missing = useMemo(() => (setSource === 'none' ? [] : missingSettings(rawSettings)), [rawSettings, setSource])
   const demo = prodSource === 'demo'
@@ -154,6 +181,10 @@ export default function App() {
     )
   }
 
+  if (adminOpen) {
+    return <Admin onClose={() => setAdminOpen(false)} onChanged={() => load(true)} />
+  }
+
   const goCheckout = () => { setCartOpen(false); setView('checkout') }
 
   if (view === 'checkout' && items.length) {
@@ -178,21 +209,31 @@ export default function App() {
         <div className="relative max-w-6xl mx-auto w-full px-4 md:px-8 pt-4 pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-white text-primary shadow-sm flex items-center justify-center shrink-0">
-                <CloudRain size={27} />
+              <div className="w-12 h-12 rounded-2xl bg-white text-primary shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
+                {settings.storeLogo
+                  ? <ProductImage src={settings.storeLogo} alt="" contain iconSize={22} className="w-full h-full" />
+                  : <CloudRain size={27} />}
               </div>
               <div className="min-w-0">
-                <div className="flex items-end gap-2 leading-none">
-                  <h1 className="font-brand text-[2.1rem] md:text-5xl text-white leading-none pt-1 drop-shadow-sm">{BRAND.name}</h1>
-                  <span className="font-display font-semibold text-sm md:text-base text-white/95 pb-1 flex items-center gap-1">
-                    <Droplet size={11} className="drop-bob fill-white" />
-                    {BRAND.tag}
-                  </span>
-                </div>
-                <p className="text-white/80 text-xs md:text-sm mt-1">
-                  {settings.minOrder > 0 && `الحد الأدنى ${fmt(settings.minOrder)} ${settings.currency}`}
-                  {settings.minOrder > 0 && settings.deliveryFee > 0 && ' · '}
-                  {settings.deliveryFee > 0 && `التوصيل ${fmt(settings.deliveryFee)} ${settings.currency}`}
+                {settings.storeName ? (
+                  <h1 className="font-brand text-[1.9rem] md:text-5xl text-white leading-none pt-1 drop-shadow-sm truncate">{settings.storeName}</h1>
+                ) : (
+                  <div className="flex items-end gap-2 leading-none">
+                    <h1 className="font-brand text-[2.1rem] md:text-5xl text-white leading-none pt-1 drop-shadow-sm">{BRAND.name}</h1>
+                    <span className="font-display font-semibold text-sm md:text-base text-white/95 pb-1 flex items-center gap-1">
+                      <Droplet size={11} className="drop-bob fill-white" />
+                      {BRAND.tag}
+                    </span>
+                  </div>
+                )}
+                <p className="text-white/80 text-xs md:text-sm mt-1 truncate">
+                  {settings.storeDesc ? settings.storeDesc : (
+                    <>
+                      {settings.minOrder > 0 && `الحد الأدنى ${fmt(settings.minOrder)} ${settings.currency}`}
+                      {settings.minOrder > 0 && settings.deliveryFee > 0 && ' · '}
+                      {settings.deliveryFee > 0 && `التوصيل ${fmt(settings.deliveryFee)} ${settings.currency}`}
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -272,7 +313,7 @@ export default function App() {
                 <p className="flex-1 text-sm">
                   لا يوجد اتصال بالجدول — نعرض آخر بيانات محفوظة{cacheTime ? ` (${fmtTime(cacheTime)})` : ''}.
                 </p>
-                <button onClick={load} className="h-10 px-3 rounded-xl bg-white border border-amber-200 text-sm font-semibold flex items-center gap-1.5 hover:bg-amber-100">
+                <button onClick={() => load()} className="h-10 px-3 rounded-xl bg-white border border-amber-200 text-sm font-semibold flex items-center gap-1.5 hover:bg-amber-100">
                   <RefreshCw size={15} /> تحديث
                 </button>
               </div>
@@ -282,7 +323,7 @@ export default function App() {
               <div className="rise mb-4 bg-red-50 border border-red-200 text-red-800 rounded-2xl p-3 flex items-center gap-3">
                 <AlertTriangle size={20} className="shrink-0" />
                 <p className="flex-1 text-sm">تعذّرت قراءة ورقة الإعدادات — اسم المتجر والعملة والتوصيل ورقم واتساب غير متوفرة حالياً.</p>
-                <button onClick={load} className="h-10 px-3 rounded-xl bg-white border border-red-200 text-sm font-semibold flex items-center gap-1.5 hover:bg-red-100">
+                <button onClick={() => load()} className="h-10 px-3 rounded-xl bg-white border border-red-200 text-sm font-semibold flex items-center gap-1.5 hover:bg-red-100">
                   <RefreshCw size={15} /> إعادة
                 </button>
               </div>
@@ -317,7 +358,7 @@ export default function App() {
                     </p>
                   </div>
                 </div>
-                <button onClick={load} className="h-12 px-5 rounded-2xl bg-primary text-white font-semibold flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.97]">
+                <button onClick={() => load()} className="h-12 px-5 rounded-2xl bg-primary text-white font-semibold flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.97]">
                   <RefreshCw size={18} /> إعادة المحاولة
                 </button>
               </div>
@@ -441,7 +482,7 @@ export default function App() {
         </div>
       )}
 
-      {devOpen && <DeveloperSheet onClose={() => setDevOpen(false)} />}
+      {devOpen && <DeveloperSheet settings={settings} onClose={() => setDevOpen(false)} onOpenAdmin={() => { setDevOpen(false); setAdminOpen(true) }} />}
 
       {/* Mobile cart sheet */}
       {cartOpen && (
