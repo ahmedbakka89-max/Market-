@@ -3,8 +3,7 @@
 // ============================================================
 
 // معرّف جدول Google Sheets الذي يقرأ منه العملاء (الجزء بين /d/ و /edit في رابط الجدول)
-export const SHEET_ID = '1s8N1y24XeWXnXhEewnMhpP5Gq5pa5rc5J3e1fNh7WGI'
-
+export const SHEET_ID = '110Ke8DvIviW_kxmtve-PrICAcRiRC2XYKzPDKhDO5xc'
 // رابط السكربت (تطبيق الويب المنشور). اتركه فارغاً ليُدخله صاحب المتجر من لوحة التحكم
 export const DEFAULT_SCRIPT_URL = ''
 
