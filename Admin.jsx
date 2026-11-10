@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  X, Lock, Eye, EyeOff, LogOut, Package, Tags, Palette, Cloud, Loader2, AlertTriangle, Link2, Check, RefreshCw,
+  X, Lock, Eye, EyeOff, LogOut, Package, Tags, Palette, Cloud, Wallet, Loader2, AlertTriangle, Link2, Check, RefreshCw,
 } from 'lucide-react'
 import { api, errMessage, getScriptUrl, getToken, setScriptUrl, setToken, clearToken, isScriptUrl } from './scriptApi'
 import { ProductsTab, CategoriesTab } from './AdminProducts'
-import { IdentityTab, SyncTab } from './AdminStore'
+import { IdentityTab, PaymentTab, SyncTab } from './AdminStore'
 
 const TABS = [
   { key: 'products', label: 'المنتجات', icon: Package },
   { key: 'categories', label: 'التصنيفات', icon: Tags },
   { key: 'identity', label: 'هوية المتجر', icon: Palette },
+  { key: 'payment', label: 'الدفع والتوصيل', icon: Wallet },
   { key: 'sync', label: 'الربط والمزامنة', icon: Cloud },
 ]
 
@@ -124,6 +125,7 @@ export default function Admin({ onClose, onChanged }) {
               {tab === 'products' && <ProductsTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'categories' && <CategoriesTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'identity' && <IdentityTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
+              {tab === 'payment' && <PaymentTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'sync' && (
                 <SyncTab
                   data={data}

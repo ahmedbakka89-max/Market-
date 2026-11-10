@@ -13,7 +13,7 @@
  * ولا توجد أي كلمة مرور أو مفتاح داخل التطبيق. كل عملية كتابة تتطلب جلسة صالحة.
  */
 
-var APP_VERSION = '1.0.0';
+var APP_VERSION = '1.1.0';
 
 var SHEET_PRODUCTS = 'المنتجات';
 var SHEET_SETTINGS = 'الإعدادات';
@@ -48,12 +48,14 @@ var SETTING_DEFS = [
   ['min_order', '0', 'الحد الأدنى للطلب (0 = بدون حد أدنى)'],
   ['shamcash_qr', '', 'رابط حساب شام كاش'],
   ['shamcash_holder', '', 'اسم صاحب حساب شام كاش'],
+  ['pay_shamcash', '1', 'تفعيل الدفع عبر شام كاش (1 = مفعّل، 0 = معطّل)'],
+  ['pay_cod', '1', 'تفعيل الدفع عند الاستلام (1 = مفعّل، 0 = معطّل)'],
   ['categories', DEFAULT_CATEGORIES.join('، '), 'التصنيفات مفصولة بفاصلة'],
   ['store_id', '', 'معرّف المتجر (يُنشأ تلقائياً)']
 ];
 // مفاتيح لا يكتبها التطبيق مباشرة
 var READONLY_SETTINGS = { store_id: 1 };
-var SETTING_MAX_LEN = { store_desc: 500, store_address: 200, categories: 2000, store_logo: 2000 };
+var SETTING_MAX_LEN = { store_desc: 500, store_address: 200, categories: 2000, store_logo: 2000, shamcash_qr: 300, currency: 12, shop_whatsapp: 120, store_phone: 40 };
 
 /* ============================ القائمة داخل الجدول ============================ */
 
@@ -413,6 +415,16 @@ function settingsSave_(values) {
     var v = str_(values[k], max, k, false);
     if (k === 'primary_color' && !colorOk_(v)) fail_('INVALID', 'اللون يجب أن يكون بصيغة #RRGGBB.');
     if (k === 'store_logo') v = url_(v);
+    if ((k === 'pay_shamcash' || k === 'pay_cod') && v !== '0' && v !== '1') fail_('INVALID', 'قيمة غير صحيحة لـ ' + k);
+    if (k === 'shop_whatsapp' && v !== '') {
+      var wd = v.replace(/\D/g, '');
+      if (wd.length < 8 || wd.length > 15) fail_('INVALID', 'رقم الواتساب غير صحيح (من 8 إلى 15 رقماً بالصيغة الدولية).');
+    }
+    if (k === 'store_phone' && v !== '') {
+      var pd = v.replace(/\D/g, '');
+      if (pd.length < 6 || pd.length > 15) fail_('INVALID', 'رقم الهاتف غير صحيح.');
+    }
+    if (k === 'shamcash_qr' && v !== '' && /^[a-z][a-z0-9+.\-]*:/i.test(v) && !/^https:\/\//i.test(v)) fail_('INVALID', 'اكتب رابطاً يبدأ بـ https:// أو رقم الحساب فقط.');
     if ((k === 'delivery_fee' || k === 'min_order') && v !== '') v = String(num_(v, k));
     clean[k] = v;
   });

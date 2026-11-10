@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
 import {
-  ImagePlus, Loader2, Save, AlertTriangle, Check, Copy, ExternalLink, Activity, Wrench, CheckCircle2, XCircle, KeyRound, Store, CloudRain,
+  ImagePlus, Loader2, Save, AlertTriangle, Check, Copy, ExternalLink, Activity, Wrench, CheckCircle2, XCircle, KeyRound, Store, CloudRain, MessageCircle, Wallet, Banknote, Truck,
 } from 'lucide-react'
 import ProductImage from './ProductImage'
 import { api, compressImage, errMessage, getScriptUrl, setScriptUrl, isScriptUrl, setToken } from './scriptApi'
 import { isHexColor, luminance, parseSheetId, hasSheetOverride, setSheetOverride, sheetEditUrl, readCache, fmtTime } from './store'
-import { openExternal, copyText } from './external'
+import { openExternal, openWhatsApp, waNumberFrom, copyText } from './external'
 import { BRAND } from './store'
 
 const inputCls = 'w-full h-12 rounded-2xl border-2 border-stone-200 bg-white px-4 text-base outline-none focus:border-primary transition'
@@ -28,7 +28,6 @@ export function IdentityTab({ data, patchData, toast, onChanged }) {
     store_name: s.store_name || '',
     store_desc: s.store_desc || '',
     store_phone: s.store_phone || '',
-    shop_whatsapp: s.shop_whatsapp || '',
     store_address: s.store_address || '',
     store_logo: s.store_logo || '',
     primary_color: s.primary_color || '',
@@ -126,14 +125,9 @@ export function IdentityTab({ data, patchData, toast, onChanged }) {
         <Field label="وصف المتجر">
           <textarea value={f.store_desc} onChange={(e) => set('store_desc', e.target.value)} maxLength={500} rows={2} className="w-full rounded-2xl border-2 border-stone-200 px-4 py-3 text-base outline-none focus:border-primary resize-none" />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="رقم الهاتف">
-            <input value={f.store_phone} onChange={(e) => set('store_phone', e.target.value)} inputMode="tel" dir="ltr" className={`${inputCls} text-right`} />
-          </Field>
-          <Field label="واتساب الطلبات" hint="مثل 963912345678">
-            <input value={f.shop_whatsapp} onChange={(e) => set('shop_whatsapp', e.target.value)} inputMode="tel" dir="ltr" className={`${inputCls} text-right`} />
-          </Field>
-        </div>
+        <Field label="رقم هاتف المتجر" hint="واتساب استلام الطلبات يُضبط من تبويب الدفع والتوصيل.">
+          <input value={f.store_phone} onChange={(e) => set('store_phone', e.target.value)} inputMode="tel" dir="ltr" className={`${inputCls} text-right`} />
+        </Field>
         <Field label="عنوان المتجر">
           <input value={f.store_address} onChange={(e) => set('store_address', e.target.value)} maxLength={200} className={inputCls} />
         </Field>
@@ -177,6 +171,150 @@ export function IdentityTab({ data, patchData, toast, onChanged }) {
         {busy === 'upload' ? <><Loader2 size={20} className="animate-spin" /> جاري رفع الشعار...</>
           : busy === 'save' ? <><Loader2 size={20} className="animate-spin" /> جاري الحفظ...</>
           : <><Save size={20} /> حفظ الهوية</>}
+      </button>
+    </div>
+  )
+}
+
+
+/* =============================== الدفع والتوصيل =============================== */
+const versionAtLeast = (v, major, minor) => {
+  const [a, b] = String(v || '0').split('.').map((x) => Number(x) || 0)
+  return a > major || (a === major && b >= minor)
+}
+
+function Toggle({ on, onChange, label, sub, icon: Icon }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      className={`w-full rounded-2xl border-2 p-3 flex items-center gap-3 text-right transition ${on ? 'border-primary/40 bg-primary/5' : 'border-stone-200 bg-stone-50'}`}
+    >
+      <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${on ? 'bg-primary text-white' : 'bg-stone-200 text-stone-500'}`}><Icon size={20} /></span>
+      <span className="flex-1 min-w-0">
+        <span className="block font-display font-semibold text-stone-800">{label}</span>
+        {sub && <span className="block text-xs text-stone-500">{sub}</span>}
+      </span>
+      <span className={`w-12 h-7 rounded-full relative shrink-0 transition ${on ? 'bg-primary' : 'bg-stone-300'}`}>
+        <span className={`absolute top-0.5 w-6 h-6 rounded-full bg-white shadow transition-all ${on ? 'right-0.5' : 'right-[1.4rem]'}`} />
+      </span>
+    </button>
+  )
+}
+
+export function PaymentTab({ data, patchData, toast, onChanged }) {
+  const s = data.settings
+  const [f, setF] = useState({
+    shop_whatsapp: s.shop_whatsapp || '',
+    shamcash_qr: s.shamcash_qr || '',
+    shamcash_holder: s.shamcash_holder || '',
+    pay_shamcash: s.pay_shamcash !== '0',
+    pay_cod: s.pay_cod !== '0',
+    delivery_fee: s.delivery_fee || '0',
+    min_order: s.min_order || '0',
+    currency: s.currency || '',
+  })
+  const [busy, setBusy] = useState(false)
+  const [errMsg, setErrMsg] = useState('')
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
+
+  const waDigits = waNumberFrom(f.shop_whatsapp)
+  const waValid = waDigits.length >= 8 && waDigits.length <= 15
+  const oldScript = !versionAtLeast(data.version, 1, 1)
+
+  const save = async () => {
+    setErrMsg('')
+    if (!waValid) { setErrMsg('اكتب رقم واتساب صحيحاً بالصيغة الدولية، مثل 963912345678.'); return }
+    if (!f.pay_shamcash && !f.pay_cod) { setErrMsg('فعّل طريقة دفع واحدة على الأقل.'); return }
+    if (f.pay_shamcash && !f.shamcash_qr.trim()) { setErrMsg('اكتب رابط أو رقم حساب شام كاش، أو عطّل الدفع عبر شام كاش.'); return }
+    setBusy(true)
+    try {
+      const values = {
+        shop_whatsapp: f.shop_whatsapp.trim(),
+        shamcash_qr: f.shamcash_qr.trim(),
+        shamcash_holder: f.shamcash_holder.trim(),
+        pay_shamcash: f.pay_shamcash ? '1' : '0',
+        pay_cod: f.pay_cod ? '1' : '0',
+        delivery_fee: String(f.delivery_fee).trim() || '0',
+        min_order: String(f.min_order).trim() || '0',
+        currency: f.currency.trim(),
+      }
+      const r = await api('settings.save', { values })
+      patchData((d) => ({ ...d, settings: r.settings }))
+      onChanged?.()
+      toast('تم حفظ إعدادات الدفع والتوصيل')
+    } catch (e) {
+      const m = errMessage(e)
+      setErrMsg(/غير مسموح/.test(m) ? 'سكربت المتجر قديم. حدّث Code.gs وانشر إصداراً جديداً (التفاصيل في SETUP-AR.md).' : m)
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="space-y-4">
+      {oldScript && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm p-3 flex items-start gap-2">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+          <span>سكربت متجرك بإصدار قديم ({data.version}). لحفظ هذه الإعدادات: الصق Code.gs الجديد بمحرر Apps Script، ثم نشر ← إدارة عمليات النشر ← تعديل ← إصدار جديد.</span>
+        </div>
+      )}
+
+      <div className="rounded-3xl bg-white border border-stone-200 p-4 space-y-3">
+        <h3 className="font-display font-bold text-stone-800 flex items-center gap-2"><MessageCircle size={18} className="text-primary" /> واتساب استلام الطلبات</h3>
+        <Field label="رقم واتساب صاحب المتجر" hint="تصل عليه رسالة كل طلب مع الموقع. اكتبه بالصيغة الدولية بدون + أو 00.">
+          <input value={f.shop_whatsapp} onChange={(e) => set('shop_whatsapp', e.target.value)} inputMode="tel" dir="ltr" placeholder="963912345678" className={`${inputCls} text-right`} />
+        </Field>
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span className={waValid ? 'text-primary font-semibold' : 'text-stone-400'} dir="ltr">{waDigits ? `wa.me/${waDigits}` : '—'}</span>
+          <button
+            type="button"
+            onClick={() => openWhatsApp(f.shop_whatsapp, 'رسالة اختبار من لوحة التحكم')}
+            disabled={!waValid}
+            className="h-10 px-3.5 rounded-xl bg-primary/10 text-primary text-sm font-semibold disabled:opacity-40 flex items-center gap-1.5"
+          >
+            <MessageCircle size={15} /> اختبار الرقم
+          </button>
+        </div>
+      </div>
+
+      <div className="rounded-3xl bg-white border border-stone-200 p-4 space-y-3">
+        <h3 className="font-display font-bold text-stone-800 flex items-center gap-2"><Wallet size={18} className="text-primary" /> طرق الدفع</h3>
+        <Toggle on={f.pay_shamcash} onChange={(v) => set('pay_shamcash', v)} icon={Wallet} label="شام كاش" sub="يحوّل الزبون المبلغ ويكتب رقم العملية" />
+        {f.pay_shamcash && (
+          <div className="space-y-3 pr-1">
+            <Field label="رابط أو رقم حساب شام كاش" hint="الرابط يُفتح من التطبيق بزر، والرقم يُنسخ.">
+              <input value={f.shamcash_qr} onChange={(e) => set('shamcash_qr', e.target.value)} dir="ltr" maxLength={300} className={`${inputCls} text-sm`} />
+            </Field>
+            <Field label="اسم صاحب الحساب" hint="يظهر للزبون ليتأكد قبل التحويل.">
+              <input value={f.shamcash_holder} onChange={(e) => set('shamcash_holder', e.target.value)} maxLength={80} className={inputCls} />
+            </Field>
+          </div>
+        )}
+        <Toggle on={f.pay_cod} onChange={(v) => set('pay_cod', v)} icon={Banknote} label="الدفع عند الاستلام" sub="بدون رقم عملية" />
+      </div>
+
+      <div className="rounded-3xl bg-white border border-stone-200 p-4 space-y-3">
+        <h3 className="font-display font-bold text-stone-800 flex items-center gap-2"><Truck size={18} className="text-primary" /> التوصيل والعملة</h3>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="أجرة التوصيل" hint="0 = مجاني">
+            <input value={f.delivery_fee} onChange={(e) => set('delivery_fee', e.target.value)} inputMode="decimal" dir="ltr" className={`${inputCls} text-right`} />
+          </Field>
+          <Field label="الحد الأدنى للطلب" hint="0 = بدون حد">
+            <input value={f.min_order} onChange={(e) => set('min_order', e.target.value)} inputMode="decimal" dir="ltr" className={`${inputCls} text-right`} />
+          </Field>
+        </div>
+        <Field label="العملة" hint="تظهر بجانب كل الأسعار، مثل ل.س أو $">
+          <input value={f.currency} onChange={(e) => set('currency', e.target.value)} maxLength={12} className={inputCls} />
+        </Field>
+      </div>
+
+      {errMsg && (
+        <div className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm p-3 flex items-start gap-2">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5" /> {errMsg}
+        </div>
+      )}
+
+      <button onClick={save} disabled={busy} className="w-full h-14 rounded-2xl bg-primary text-white font-display font-semibold text-lg flex items-center justify-center gap-2 disabled:opacity-60 active:scale-[0.98]">
+        {busy ? <><Loader2 size={20} className="animate-spin" /> جاري الحفظ...</> : <><Save size={20} /> حفظ</>}
       </button>
     </div>
   )

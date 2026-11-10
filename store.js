@@ -222,6 +222,8 @@ export function normalizeSettings(raw = {}) {
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
     shamCode: clean(raw.shamcash_qr),
     shamHolder: clean(raw.shamcash_holder),
+    payShamcashOn: clean(raw.pay_shamcash) !== '0',
+    payCodOn: clean(raw.pay_cod) !== '0',
     currency: clean(raw.currency),
     deliveryFee: cleanNumber(raw.delivery_fee),
     minOrder: cleanNumber(raw.min_order),

@@ -12,11 +12,16 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
   const { currency, deliveryFee, shopName, whatsapp, shamCode, shamHolder } = settings
   const total = subtotal + deliveryFee
 
+  // طرق الدفع المتاحة (يضبطها صاحب المتجر من لوحة التحكم). إذا لم تتوفر أي طريقة يبقى الدفع عند الاستلام
+  const methodsAvail = []
+  if (settings.payShamcashOn && shamCode) methodsAvail.push('shamcash')
+  if (settings.payCodOn || methodsAvail.length === 0) methodsAvail.push('cod')
+
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [notes, setNotes] = useState('')
-  const [method, setMethod] = useState('shamcash')
+  const [method, setMethod] = useState(methodsAvail[0])
   const [txn, setTxn] = useState('')
   const [copiedKey, setCopiedKey] = useState('')
   const [tried, setTried] = useState(false)
@@ -238,10 +243,12 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
 
           {/* Payment */}
           <Section title="طريقة الدفع" step="3">
-            <div className="grid grid-cols-2 gap-2.5">
-              <MethodBtn active={method === 'shamcash'} onClick={() => setMethod('shamcash')} icon={<Wallet size={22} />} label="شام كاش" />
-              <MethodBtn active={method === 'cod'} onClick={() => setMethod('cod')} icon={<Banknote size={22} />} label="الدفع عند الاستلام" />
-            </div>
+            {methodsAvail.length > 1 && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <MethodBtn active={method === 'shamcash'} onClick={() => setMethod('shamcash')} icon={<Wallet size={22} />} label="شام كاش" />
+                <MethodBtn active={method === 'cod'} onClick={() => setMethod('cod')} icon={<Banknote size={22} />} label="الدفع عند الاستلام" />
+              </div>
+            )}
 
             {method === 'shamcash' ? (
               <div className="mt-4 rise">
