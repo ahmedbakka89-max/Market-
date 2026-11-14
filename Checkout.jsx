@@ -4,11 +4,12 @@ import {
   Copy, Check, Send, Info, ClipboardPaste, StickyNote, Hash, LocateFixed, Loader2, RefreshCw, AlertTriangle,
 } from 'lucide-react'
 import ProductImage from './ProductImage'
-import { fmt } from './store'
+import { fmt, toLatinDigits } from './store'
+import { api, getScriptUrl } from './scriptApi'
 import SentScreen from './SentScreen'
 import { openWhatsApp, copyText, canReadClipboard, readClipboard, savePending, clearPending } from './external'
 
-export default function Checkout({ items, settings, subtotal, onBack, onDone }) {
+export default function Checkout({ items, settings, subtotal, onBack, onDone, onRefresh }) {
   const { currency, deliveryFee, shopName, whatsapp, shamCode, shamHolder } = settings
   const total = subtotal + deliveryFee
 
@@ -28,6 +29,10 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
   const [sent, setSent] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
   const [pasteOk, setPasteOk] = useState(canReadClipboard)
+  const [sending, setSending] = useState(false)
+  const [orderErr, setOrderErr] = useState(null)
+  const [orderId, setOrderId] = useState('')
+  const [sentMsg, setSentMsg] = useState('')
   const [gps, setGps] = useState(null) // { lat, lng, acc }
   const [locBusy, setLocBusy] = useState(false)
   const [locError, setLocError] = useState('')
@@ -79,9 +84,9 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
   }
   const valid = !Object.values(errors).some(Boolean)
 
-  const buildMessage = () => {
+  const buildMessage = (oid = '') => {
     const lines = []
-    lines.push(`طلب جديد${shopName ? ' - ' + shopName : ''}`)
+    lines.push(`طلب جديد${oid ? ' ' + oid : ''}${shopName ? ' - ' + shopName : ''}`)
     lines.push('')
     lines.push(`الاسم: ${name.trim()}`)
     lines.push(`الهاتف: ${phone.trim()}`)
@@ -104,21 +109,57 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
     return lines.join('\n')
   }
 
-  const message = buildMessage()
+  // أخطاء يعيدها المتجر ويجب أن يراجعها الزبون (لا نكمل بواتساب فقط)
+  const BUSINESS = ['STOCK', 'UNAVAILABLE', 'PRICE_CHANGED', 'MIN_ORDER', 'PAYMENT', 'RATE', 'INVALID']
 
-  // Synchronous: opening happens directly inside the click, nothing awaited before it
-  const send = () => {
+  // 1) نسجّل الطلب في جدول المتجر (إن كان رابط السكربت مضبوطاً) فيصل لصاحب المتجر ويخصم المخزون
+  // 2) ثم نفتح واتساب برسالة تحوي رقم الطلب. إذا تعذّر الاتصال نكمل بواتساب فقط.
+  const send = async () => {
     setTried(true)
-    if (!valid) return
-    // نحفظ الطلب أولاً حتى لا يضيع إذا استُبدلت الشاشة بصفحة خطأ
-    savePending({ message, whatsapp, method })
-    const ok = openWhatsApp(whatsapp, message)
+    if (!valid || sending) return
+    setOrderErr(null)
+    let oid = ''
+    if (getScriptUrl()) {
+      setSending(true)
+      try {
+        const r = await api('order.create', {
+          order: {
+            name: name.trim(),
+            phone: toLatinDigits(phone.trim()),
+            address: address.trim(),
+            notes: notes.trim(),
+            lat: gps ? gps.lat : undefined,
+            lng: gps ? gps.lng : undefined,
+            payment: method,
+            txn: method === 'shamcash' ? toLatinDigits(txn.trim()) : '',
+            items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
+            expectedSubtotal: subtotal,
+            expectedFee: deliveryFee,
+          },
+        }, { auth: false, timeoutMs: 20000 })
+        oid = r.orderId
+      } catch (e) {
+        if (BUSINESS.includes(e.code)) {
+          setSending(false)
+          setOrderErr({ code: e.code, text: e.message, items: (e.data && e.data.items) || [] })
+          if (onRefresh) onRefresh()
+          return
+        }
+        // مشكلة اتصال أو مهلة: نكمل عبر واتساب
+      }
+      setSending(false)
+    }
+    const msg = buildMessage(oid)
+    savePending({ message: msg, whatsapp, method, orderId: oid })
+    const ok = openWhatsApp(whatsapp, msg)
+    setOrderId(oid)
+    setSentMsg(msg)
     setOpenFailed(!ok)
     setSent(true)
   }
 
   if (sent) {
-    return <SentScreen message={message} whatsapp={whatsapp} method={method} openFailed={openFailed} onDone={() => { clearPending(); onDone() }} />
+    return <SentScreen message={sentMsg} whatsapp={whatsapp} method={method} orderId={orderId} openFailed={openFailed} onDone={() => { clearPending(); onDone() }} />
   }
 
   const fieldCls = (bad) =>
@@ -317,11 +358,26 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone }) 
             </div>
           )}
 
+          {orderErr && (
+            <div className="mb-3 rounded-2xl bg-red-50 border border-red-200 text-red-800 p-3.5 text-sm leading-relaxed">
+              <p className="font-semibold flex items-start gap-2"><AlertTriangle size={17} className="shrink-0 mt-0.5" /> {orderErr.text}</p>
+              {orderErr.items.length > 0 && (
+                <ul className="mt-1.5 pr-6 list-disc">
+                  {orderErr.items.map((i) => (
+                    <li key={i.id}>{i.name || 'منتج'}: {i.available > 0 ? `المتاح ${i.available} فقط` : 'غير متوفر'}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-1.5 text-red-700/80">حدّثنا السلة تلقائياً، راجعها ثم أعد الإرسال.</p>
+              <button onClick={onBack} className="mt-2 h-10 px-4 rounded-xl bg-white border border-red-200 text-red-800 font-semibold">العودة للسلة</button>
+            </div>
+          )}
           <button
             onClick={send}
-            className="w-full h-16 rounded-2xl bg-[#25D366] text-white font-display font-bold text-lg flex items-center justify-center gap-2 shadow-lg shadow-green-600/20 active:scale-[0.98] hover:brightness-105 transition"
+            disabled={sending}
+            className="w-full h-16 rounded-2xl bg-[#25D366] text-white font-display font-bold text-lg flex items-center justify-center gap-2 shadow-lg shadow-green-600/20 active:scale-[0.98] hover:brightness-105 transition disabled:opacity-70"
           >
-            <Send size={20} className="-scale-x-100" /> إرسال الطلب عبر واتساب
+            {sending ? <><Loader2 size={20} className="animate-spin" /> جاري تسجيل طلبك...</> : <><Send size={20} className="-scale-x-100" /> إرسال الطلب</>}
           </button>
         </div>
       </main>

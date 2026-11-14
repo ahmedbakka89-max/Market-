@@ -88,7 +88,10 @@ export function ProductsTab({ data, patchData, toast, onChanged }) {
             <div className="min-w-0 flex-1">
               <p className="font-display font-semibold text-stone-800 truncate">{p.name}</p>
               <p className="text-sm text-primary font-bold">{fmt(p.price)} <span className="text-xs font-medium">{currency}</span>{p.unit && <span className="text-xs text-stone-400 font-medium"> / {p.unit}</span>}</p>
-              <p className="text-xs text-stone-400 truncate">{p.category || 'بدون تصنيف'}</p>
+              <p className="text-xs text-stone-400 truncate">{p.category || 'بدون تصنيف'}
+                {p.oldPrice > p.price && <span className="mr-1.5 px-1.5 py-0.5 rounded bg-red-50 text-red-600 font-bold">عرض</span>}
+                {p.stock !== null && p.stock !== undefined && <span className={`mr-1.5 px-1.5 py-0.5 rounded font-bold ${p.stock <= 0 ? 'bg-red-50 text-red-600' : p.stock <= (data.lowStock ?? 5) ? 'bg-amber-50 text-amber-700' : 'bg-stone-100 text-stone-500'}`}>{p.stock <= 0 ? 'نفد' : `متبقي ${p.stock}`}</span>}
+              </p>
             </div>
             <button
               onClick={() => toggle(p)}
@@ -131,6 +134,9 @@ function ProductForm({ product, categories, onClose, onSaved, onDeleted, toast }
     description: product.description || '',
     image: product.image || '',
     available: product.available !== false,
+    stock: product.stock === null || product.stock === undefined ? '' : String(product.stock),
+    oldPrice: product.oldPrice ? String(product.oldPrice) : '',
+    offerUntil: product.offerUntil || '',
   })
   const [newImg, setNewImg] = useState(null) // { dataUrl, base64, mime, bytes }
   const [busy, setBusy] = useState('')
@@ -166,6 +172,11 @@ function ProductForm({ product, categories, onClose, onSaved, onDeleted, toast }
     if (!f.name.trim()) { setErrMsg('اكتب اسم المنتج.'); return }
     const price = Number(String(f.price).replace(/,/g, ''))
     if (!isFinite(price) || price < 0 || String(f.price).trim() === '') { setErrMsg('اكتب سعراً صحيحاً.'); return }
+    const stockTxt = String(f.stock).trim()
+    if (stockTxt !== '' && (!/^\d+$/.test(stockTxt))) { setErrMsg('الكمية عدد صحيح (اتركها فارغة لتكون غير محدودة).'); return }
+    const oldTxt = String(f.oldPrice).trim()
+    const oldN = oldTxt === '' ? null : Number(oldTxt.replace(/,/g, ''))
+    if (oldTxt !== '' && (!isFinite(oldN) || oldN <= price)) { setErrMsg('السعر قبل الخصم يجب أن يكون أكبر من السعر الحالي.'); return }
     try {
       let image = f.image
       if (newImg) {
@@ -175,7 +186,10 @@ function ProductForm({ product, categories, onClose, onSaved, onDeleted, toast }
       }
       setBusy('save')
       const r = await api('product.save', {
-        product: { id: product.id, name: f.name, category: f.category, price, unit: f.unit, description: f.description, image, available: f.available },
+        product: {
+          id: product.id, name: f.name, category: f.category, price, unit: f.unit, description: f.description, image, available: f.available,
+          stock: stockTxt, oldPrice: oldTxt, offerUntil: oldTxt ? f.offerUntil : '',
+        },
       })
       onSaved(r.product)
     } catch (err) {
@@ -268,6 +282,23 @@ function ProductForm({ product, categories, onClose, onSaved, onDeleted, toast }
             <span className="text-sm text-stone-600 mb-1 block">الوصف</span>
             <textarea value={f.description} onChange={(e) => set('description', e.target.value)} maxLength={500} rows={2} className="w-full rounded-2xl border-2 border-stone-200 px-4 py-3 text-base outline-none focus:border-primary resize-none" />
           </label>
+          <div className="rounded-2xl bg-stone-50 border border-stone-200 p-3 space-y-3">
+            <p className="text-xs font-semibold text-stone-500">المخزون والعروض (اختياري)</p>
+            <label className="block">
+              <span className="text-sm text-stone-600 mb-1 block">الكمية المتوفرة</span>
+              <input value={f.stock} onChange={(e) => set('stock', e.target.value.replace(/[^\d]/g, ''))} inputMode="numeric" dir="ltr" placeholder="فارغ = غير محدودة" className={`${inputCls} text-right`} />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="text-sm text-stone-600 mb-1 block">السعر قبل الخصم</span>
+                <input value={f.oldPrice} onChange={(e) => set('oldPrice', e.target.value)} inputMode="decimal" dir="ltr" placeholder="للعروض فقط" className={`${inputCls} text-right`} />
+              </label>
+              <label className="block">
+                <span className="text-sm text-stone-600 mb-1 block">ينتهي العرض</span>
+                <input type="date" value={f.offerUntil} onChange={(e) => set('offerUntil', e.target.value)} disabled={!String(f.oldPrice).trim()} dir="ltr" className={`${inputCls} text-right disabled:opacity-40`} />
+              </label>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => set('available', !f.available)}

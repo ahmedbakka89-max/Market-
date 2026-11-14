@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  X, Lock, Eye, EyeOff, LogOut, Package, Tags, Palette, Cloud, Wallet, Loader2, AlertTriangle, Link2, Check, RefreshCw,
+  X, Lock, Eye, EyeOff, LogOut, Package, Tags, Palette, Cloud, Wallet, ClipboardList, Boxes, Loader2, AlertTriangle, Link2, Check, RefreshCw,
 } from 'lucide-react'
 import { api, errMessage, getScriptUrl, getToken, setScriptUrl, setToken, clearToken, isScriptUrl } from './scriptApi'
 import { ProductsTab, CategoriesTab } from './AdminProducts'
+import { OrdersTab } from './AdminOrders'
+import { StockOffersTab, isLow, isOut } from './AdminStock'
 import { IdentityTab, PaymentTab, SyncTab } from './AdminStore'
 
 const TABS = [
+  { key: 'orders', label: 'الطلبات', icon: ClipboardList },
   { key: 'products', label: 'المنتجات', icon: Package },
   { key: 'categories', label: 'التصنيفات', icon: Tags },
+  { key: 'stock', label: 'المخزون والعروض', icon: Boxes },
   { key: 'identity', label: 'هوية المتجر', icon: Palette },
   { key: 'payment', label: 'الدفع والتوصيل', icon: Wallet },
   { key: 'sync', label: 'الربط والمزامنة', icon: Cloud },
@@ -18,6 +22,7 @@ export default function Admin({ onClose, onChanged }) {
   const [stage, setStage] = useState('boot') // boot | url | login | panel | error
   const [data, setData] = useState(null)
   const [tab, setTab] = useState('products')
+  const [newOrders, setNewOrders] = useState(0)
   const [err, setErr] = useState('')
   const [toastMsg, setToastMsg] = useState(null)
   const toastTimer = useRef(0)
@@ -31,6 +36,7 @@ export default function Admin({ onClose, onChanged }) {
   const refresh = useCallback(async () => {
     const d = await api('bootstrap')
     setData(d)
+    setNewOrders(d.newOrders || 0)
     return d
   }, [])
 
@@ -40,7 +46,8 @@ export default function Admin({ onClose, onChanged }) {
     if (!getToken()) { setStage('login'); return }
     setStage('boot')
     try {
-      await refresh()
+      const d = await refresh()
+      if (d.newOrders > 0) setTab('orders')
       setStage('panel')
     } catch (e) {
       if (e.code === 'AUTH' || e.code === 'NO_URL') setStage(e.code === 'AUTH' ? 'login' : 'url')
@@ -58,6 +65,13 @@ export default function Admin({ onClose, onChanged }) {
   }
 
   const patchData = useCallback((fn) => setData((d) => (d ? fn(d) : d)), [])
+
+  const badge = (key) => {
+    if (!data) return 0
+    if (key === 'orders') return newOrders
+    if (key === 'stock') return data.products.filter((p) => isOut(p) || isLow(p, data.lowStock ?? 5)).length
+    return 0
+  }
 
   return (
     <div className="h-full flex flex-col bg-[rgb(var(--color-bg))]">
@@ -91,6 +105,7 @@ export default function Admin({ onClose, onChanged }) {
                 }`}
               >
                 <t.icon size={16} /> {t.label}
+                {badge(t.key) > 0 && <span className={`min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center ${tab === t.key ? 'bg-white/25 text-white' : t.key === 'orders' ? 'bg-amber-500 text-white' : 'bg-red-500 text-white'}`}>{badge(t.key)}</span>}
               </button>
             ))}
           </nav>
@@ -122,8 +137,10 @@ export default function Admin({ onClose, onChanged }) {
 
           {stage === 'panel' && data && (
             <>
+              {tab === 'orders' && <OrdersTab data={data} toast={toast} onCounts={setNewOrders} />}
               {tab === 'products' && <ProductsTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'categories' && <CategoriesTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
+              {tab === 'stock' && <StockOffersTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'identity' && <IdentityTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'payment' && <PaymentTab data={data} patchData={patchData} toast={toast} onChanged={onChanged} />}
               {tab === 'sync' && (

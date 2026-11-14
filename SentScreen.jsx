@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CheckCircle2, Copy, Check, ExternalLink, RefreshCw, Share2, AlertTriangle } from 'lucide-react'
 import { openWhatsApp, copyText, canShare, IS_WEBVIEW } from './external'
 
-export default function SentScreen({ message, whatsapp, method, openFailed = false, onDone }) {
+export default function SentScreen({ message, whatsapp, method, orderId = '', openFailed = false, onDone }) {
   const [copiedKey, setCopiedKey] = useState('')
   const flash = (k) => { setCopiedKey(k); setTimeout(() => setCopiedKey(''), 1800) }
   const copy = async (text, key) => { if (await copyText(text)) flash(key) }
@@ -14,6 +14,11 @@ export default function SentScreen({ message, whatsapp, method, openFailed = fal
           <CheckCircle2 size={48} />
         </div>
         <h2 className="font-display font-bold text-2xl text-stone-800">تم تجهيز طلبك</h2>
+        {orderId && (
+          <p className="mt-2 inline-flex items-center gap-2 px-4 h-9 rounded-full bg-primary/10 text-primary font-display font-bold">
+            رقم طلبك: <span dir="ltr">{orderId}</span>
+          </p>
+        )}
         <p className="text-stone-600 mt-2 leading-relaxed">
           اضغط "إرسال" داخل محادثة واتساب لإيصال الطلب للمتجر.
           {method === 'shamcash' && ' ولا تنسَ إرفاق صورة إيصال الدفع.'}

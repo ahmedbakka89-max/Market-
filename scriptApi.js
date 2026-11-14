@@ -24,7 +24,7 @@ export function setScriptUrl(u) {
 }
 
 export class ApiError extends Error {
-  constructor(code, message) { super(message); this.code = code }
+  constructor(code, message, data) { super(message); this.code = code; this.data = data || null }
 }
 
 export const errMessage = (e) => (e && e.message) || 'حدث خطأ غير متوقع.'
@@ -61,7 +61,7 @@ export async function api(action, payload = {}, { auth = true, timeoutMs = 45000
   }
   if (!data || !data.ok) {
     if (data && data.code === 'AUTH') clearToken()
-    throw new ApiError((data && data.code) || 'ERROR', (data && data.error) || 'حدث خطأ.')
+    throw new ApiError((data && data.code) || 'ERROR', (data && data.error) || 'حدث خطأ.', data)
   }
   return data
 }

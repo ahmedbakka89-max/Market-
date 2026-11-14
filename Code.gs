@@ -13,11 +13,19 @@
  * ولا توجد أي كلمة مرور أو مفتاح داخل التطبيق. كل عملية كتابة تتطلب جلسة صالحة.
  */
 
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.2.0';
 
 var SHEET_PRODUCTS = 'المنتجات';
 var SHEET_SETTINGS = 'الإعدادات';
-var PRODUCT_HEADERS = ['الرقم', 'الاسم', 'القسم', 'السعر', 'الوحدة', 'الوصف', 'رابط الصورة', 'متوفر'];
+var PRODUCT_HEADERS = ['الرقم', 'الاسم', 'القسم', 'السعر', 'الوحدة', 'الوصف', 'رابط الصورة', 'متوفر', 'الكمية', 'السعر قبل الخصم', 'ينتهي العرض'];
+var PRODUCT_COLS = 11;
+var SHEET_ORDERS = 'الطلبات';
+var ORDERS_FILE_NAME = 'طلبات المتجر';
+var ORDER_HEADERS = ['رقم الطلب', 'التاريخ', 'الحالة', 'الاسم', 'الهاتف', 'الموقع', 'العنوان', 'الملاحظات', 'المنتجات', 'المجموع', 'التوصيل', 'الإجمالي', 'الدفع', 'رقم العملية', 'تفاصيل'];
+var ORDER_STATUSES = ['جديد', 'مؤكد', 'قيد التجهيز', 'خرج للتوصيل', 'تم التسليم', 'ملغي'];
+var ORDER_SEQ_START = 1000;
+var MAX_ORDER_ITEMS = 40;
+var ORDERS_LIST_LIMIT = 300;
 var SETTINGS_HEADERS = ['الإعداد', 'القيمة', 'الشرح'];
 var DEFAULT_FOLDER_NAME = 'صور المتجر';
 
@@ -51,6 +59,7 @@ var SETTING_DEFS = [
   ['pay_shamcash', '1', 'تفعيل الدفع عبر شام كاش (1 = مفعّل، 0 = معطّل)'],
   ['pay_cod', '1', 'تفعيل الدفع عند الاستلام (1 = مفعّل، 0 = معطّل)'],
   ['categories', DEFAULT_CATEGORIES.join('، '), 'التصنيفات مفصولة بفاصلة'],
+  ['low_stock', '5', 'تنبيه المخزون: عند وصول الكمية لهذا الرقم أو أقل'],
   ['store_id', '', 'معرّف المتجر (يُنشأ تلقائياً)']
 ];
 // مفاتيح لا يكتبها التطبيق مباشرة
@@ -101,6 +110,7 @@ function doPost(e) {
     out = route_(req);
   } catch (err) {
     out = { ok: false, code: (err && err.code) || 'ERROR', error: String((err && err.message) || err) };
+    if (err && err.extra) Object.keys(err.extra).forEach(function (k) { out[k] = err.extra[k]; });
   }
   return json_(out);
 }
@@ -109,6 +119,7 @@ function route_(req) {
   var action = String(req.action || '');
   if (action === 'ping') return { ok: true, app: 'aylul', version: APP_VERSION, configured: hasPassword_() };
   if (action === 'login') return login_(req.password);
+  if (action === 'order.create') return createOrder_(req.order);
 
   requireAuth_(req.token);
 
@@ -123,6 +134,9 @@ function route_(req) {
     case 'categories.save': return withLock_(function () { return categoriesSave_(req.list, req.renames); });
     case 'settings.save': return withLock_(function () { return settingsSave_(req.values || {}); });
     case 'image.upload': return withLock_(function () { return imageUpload_(req); });
+    case 'orders.list': return ordersList_(req);
+    case 'order.status': return withLock_(function () { return orderStatus_(req.id, req.status); });
+    case 'stock.set': return withLock_(function () { return stockSet_(req.id, req.stock); });
     case 'password.change': return passwordChange_(req.oldPassword, req.newPassword, req.token);
     default: fail_('UNKNOWN_ACTION', 'عملية غير معروفة');
   }
@@ -204,9 +218,10 @@ function passwordChange_(oldPw, newPw, token) {
 
 /* ============================ أدوات عامة ============================ */
 
-function fail_(code, message) {
+function fail_(code, message, extra) {
   var e = new Error(message);
   e.code = code;
+  if (extra) e.extra = extra;
   throw e;
 }
 
@@ -249,6 +264,35 @@ function url_(v) {
   return s;
 }
 
+function stockVal_(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return '';
+  var n = Number(String(v).replace(/,/g, ''));
+  if (!isFinite(n) || n < 0 || n > 1000000 || Math.floor(n) !== n) fail_('INVALID', 'الكمية يجب أن تكون عدداً صحيحاً (0 أو أكثر).');
+  return n;
+}
+
+function dateVal_(v) {
+  var s = String(v === undefined || v === null ? '' : v).trim();
+  if (!s) return '';
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) fail_('INVALID', 'تاريخ انتهاء العرض بصيغة YYYY-MM-DD.');
+  var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) fail_('INVALID', 'تاريخ غير صحيح.');
+  return s;
+}
+
+function endOfDayMs_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return Infinity;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59).getTime();
+}
+
+// السعر الفعلي: السعر الحالي، وإذا انتهى العرض فالسعر قبل الخصم
+function effectivePrice_(p, nowMs) {
+  if (p.oldPrice && p.oldPrice > p.price && p.offerUntil && nowMs > endOfDayMs_(p.offerUntil)) return p.oldPrice;
+  return p.price;
+}
+
 function colorOk_(v) { return v === '' || /^#[0-9a-fA-F]{6}$/.test(v); }
 
 function normCat_(s) {
@@ -272,13 +316,29 @@ function productsSheet_() {
   return sh;
 }
 
+function ensureCols_(sh) {
+  var max = sh.getMaxColumns();
+  if (max < PRODUCT_COLS) sh.insertColumnsAfter(max, PRODUCT_COLS - max);
+}
+
+function readProductRows_(sh, last) {
+  var cols = Math.min(PRODUCT_COLS, sh.getMaxColumns());
+  var vals = sh.getRange(2, 1, last - 1, cols).getValues();
+  return vals.map(function (r) { while (r.length < PRODUCT_COLS) r.push(''); return r; });
+}
+
+function numOrNull_(v) {
+  if (v === '' || v === null || v === undefined) return null;
+  var n = Number(String(v).replace(/,/g, ''));
+  return isFinite(n) ? n : null;
+}
+
 function readProducts_() {
   var sh = productsSheet_();
   var last = sh.getLastRow();
   if (last < 2) return [];
-  var vals = sh.getRange(2, 1, last - 1, PRODUCT_HEADERS.length).getValues();
   var out = [];
-  vals.forEach(function (r, i) {
+  readProductRows_(sh, last).forEach(function (r, i) {
     var name = String(r[1] || '').trim();
     if (!name) return;
     out.push({
@@ -290,7 +350,10 @@ function readProducts_() {
       unit: String(r[4] || '').trim(),
       description: String(r[5] || '').trim(),
       image: String(r[6] || '').trim(),
-      available: String(r[7] || '').trim() === 'نعم'
+      available: String(r[7] || '').trim() === 'نعم',
+      stock: numOrNull_(r[8]),
+      oldPrice: numOrNull_(r[9]),
+      offerUntil: String(r[10] || '').trim()
     });
   });
   return out;
@@ -319,9 +382,10 @@ function nextId_(sh) {
 }
 
 function writeRow_(sh, row, vals) {
-  var rng = sh.getRange(row, 1, 1, PRODUCT_HEADERS.length);
+  ensureCols_(sh);
+  var rng = sh.getRange(row, 1, 1, PRODUCT_COLS);
   // أعمدة النص تُحفظ كنص حرفي (تمنع تحويل "=..." إلى معادلة)
-  try { rng.setNumberFormats([['General', '@', '@', 'General', '@', '@', '@', '@']]); } catch (e) {}
+  try { rng.setNumberFormats([['General', '@', '@', 'General', '@', '@', '@', '@', 'General', 'General', '@']]); } catch (e) {}
   rng.setValues([vals]);
 }
 
@@ -334,6 +398,14 @@ function productSave_(p) {
   var price = num_(p.price, 'السعر');
   var available = p.available === false ? 'لا' : 'نعم';
   if (/[,،]/.test(category)) fail_('INVALID', 'اسم القسم لا يحتوي فاصلة.');
+  var stock = stockVal_(p.stock);
+  var oldPrice = '';
+  var until = '';
+  if (p.oldPrice !== undefined && p.oldPrice !== null && String(p.oldPrice).trim() !== '') {
+    oldPrice = num_(p.oldPrice, 'السعر قبل الخصم');
+    if (oldPrice <= price) fail_('INVALID', 'السعر قبل الخصم يجب أن يكون أكبر من السعر الحالي.');
+    until = dateVal_(p.offerUntil);
+  }
 
   var sh = sheet_(SHEET_PRODUCTS);
   ensureHeaders_(sh, PRODUCT_HEADERS);
@@ -346,10 +418,13 @@ function productSave_(p) {
     id = nextId_(sh);
     row = Math.max(sh.getLastRow(), 1) + 1;
   }
-  writeRow_(sh, row, [id, name, category, price, unit, desc, image, available]);
+  writeRow_(sh, row, [id, name, category, price, unit, desc, image, available, stock, oldPrice, until]);
   return {
     ok: true,
-    product: { row: row, id: String(id), name: name, category: category, price: price, unit: unit, description: desc, image: image, available: available === 'نعم' }
+    product: {
+      row: row, id: String(id), name: name, category: category, price: price, unit: unit, description: desc, image: image,
+      available: available === 'نعم', stock: stock === '' ? null : stock, oldPrice: oldPrice === '' ? null : oldPrice, offerUntil: until
+    }
   };
 }
 
@@ -415,6 +490,10 @@ function settingsSave_(values) {
     var v = str_(values[k], max, k, false);
     if (k === 'primary_color' && !colorOk_(v)) fail_('INVALID', 'اللون يجب أن يكون بصيغة #RRGGBB.');
     if (k === 'store_logo') v = url_(v);
+    if (k === 'low_stock' && v !== '') {
+      var ls = Number(v);
+      if (!isFinite(ls) || ls < 0 || ls > 1000000 || Math.floor(ls) !== ls) fail_('INVALID', 'حد تنبيه المخزون يجب أن يكون عدداً صحيحاً.');
+    }
     if ((k === 'pay_shamcash' || k === 'pay_cod') && v !== '0' && v !== '1') fail_('INVALID', 'قيمة غير صحيحة لـ ' + k);
     if (k === 'shop_whatsapp' && v !== '') {
       var wd = v.replace(/\D/g, '');
@@ -514,10 +593,245 @@ function imageUpload_(req) {
   return { ok: true, id: id, url: 'https://drive.google.com/uc?export=view&id=' + id };
 }
 
+/* ============================ المخزون ============================ */
+
+function stockSet_(id, stock) {
+  var sh = sheet_(SHEET_PRODUCTS);
+  var row = findProductRow_(sh, id);
+  if (!row) fail_('NOT_FOUND', 'المنتج غير موجود.');
+  var v = stockVal_(stock);
+  ensureCols_(sh);
+  var cell = sh.getRange(row, 9, 1, 1);
+  try { cell.setNumberFormat('General'); } catch (e) {}
+  cell.setValues([[v]]);
+  return { ok: true, id: String(id), stock: v === '' ? null : v };
+}
+
+/* ============================ الطلبات ============================ */
+
+// ملف الطلبات منفصل وخاص (غير مشارَك) لأن جدول المنتجات مشارَك للقراءة وفيه بيانات الزبائن حساسة
+function ordersSS_() {
+  var id = props_().getProperty('ORDERS_SS_ID');
+  if (id) {
+    try { return SpreadsheetApp.openById(id); } catch (e) { /* حُذف: ننشئ غيره */ }
+  }
+  var sid = props_().getProperty('STORE_ID') || '';
+  var ss = SpreadsheetApp.create(ORDERS_FILE_NAME + (sid ? ' - ' + sid : ''));
+  props_().setProperty('ORDERS_SS_ID', ss.getId());
+  try { DriveApp.getFileById(ss.getId()).setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+  return ss;
+}
+
+function ordersSheet_() {
+  var ss = ordersSS_();
+  var sh = ss.getSheetByName(SHEET_ORDERS);
+  if (!sh) {
+    var def = ss.getSheets()[0];
+    if (def && def.getLastRow() === 0 && ss.getSheets().length === 1) { def.setName(SHEET_ORDERS); sh = def; }
+    else sh = ss.insertSheet(SHEET_ORDERS);
+  }
+  if (sh.getLastRow() < 1) {
+    sh.getRange(1, 1, 1, ORDER_HEADERS.length).setValues([ORDER_HEADERS]);
+    try { sh.setFrozenRows(1); } catch (e) {}
+  }
+  return sh;
+}
+
+function counter_(key) { return Number(CacheService.getScriptCache().get(key) || 0); }
+function bump_(key, ttl) { CacheService.getScriptCache().put(key, String(counter_(key) + 1), ttl); }
+
+function createOrder_(o) {
+  o = o || {};
+  var name = str_(o.name, 80, 'الاسم', true);
+  if (name.length < 2) fail_('INVALID', 'اكتب اسمك الكامل.');
+  var phone = str_(o.phone, 30, 'رقم الهاتف', true);
+  var pd = phone.replace(/\D/g, '');
+  if (pd.length < 6 || pd.length > 15) fail_('INVALID', 'رقم الهاتف غير صحيح.');
+  var address = str_(o.address, 300, 'العنوان', false);
+  var notes = str_(o.notes, 300, 'الملاحظات', false);
+  var txn = str_(o.txn, 60, 'رقم العملية', false);
+
+  var mapLink = '';
+  if (o.lat !== undefined && o.lat !== null && o.lng !== undefined && o.lng !== null && o.lat !== '' && o.lng !== '') {
+    var la = Number(o.lat), lo = Number(o.lng);
+    if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) fail_('INVALID', 'إحداثيات الموقع غير صحيحة.');
+    mapLink = 'https://maps.google.com/?q=' + la.toFixed(6) + ',' + lo.toFixed(6);
+  }
+  if (!mapLink && !address) fail_('INVALID', 'حدّد موقعك أو اكتب عنوانك.');
+
+  var payment = String(o.payment || '');
+  if (payment !== 'shamcash' && payment !== 'cod') fail_('INVALID', 'طريقة الدفع غير صحيحة.');
+
+  var list = o.items;
+  if (!Array.isArray(list) || !list.length) fail_('INVALID', 'السلة فارغة.');
+  if (list.length > MAX_ORDER_ITEMS) fail_('INVALID', 'عدد المنتجات في الطلب كبير.');
+  var merged = {};
+  var order = [];
+  list.forEach(function (it) {
+    var id = String(it && it.id !== undefined ? it.id : '');
+    var q = Number(it && it.qty);
+    if (!id || !isFinite(q) || Math.floor(q) !== q || q < 1 || q > 99) fail_('INVALID', 'كمية غير صحيحة.');
+    if (!merged[id]) { merged[id] = 0; order.push(id); }
+    merged[id] += q;
+    if (merged[id] > 99) fail_('INVALID', 'كمية غير صحيحة.');
+  });
+
+  // حماية النقطة العامة من الإغراق: محاولات كل رقم، وطلبات ناجحة لكل رقم ولكل المتجر.
+  // المحاولات الفاشلة لا تستهلك حصة المتجر العامة حتى لا تعطّل الطلبات الحقيقية.
+  var kAtt = 'att:' + sha_('p:' + pd);
+  var kOk = 'ok:' + sha_('p:' + pd);
+  if (counter_(kAtt) >= 40 || counter_(kOk) >= 5) fail_('RATE', 'طلبات كثيرة من هذا الرقم خلال وقت قصير. حاول بعد قليل.');
+  if (counter_('ok:all') >= 120) fail_('RATE', 'ضغط كبير على المتجر الآن. حاول بعد دقائق.');
+  bump_(kAtt, 3600);
+
+  return withLock_(function () {
+    var settings = settingsObject_();
+    var shamOn = settings.pay_shamcash !== '0' && String(settings.shamcash_qr || '').trim() !== '';
+    var codOn = settings.pay_cod !== '0' || !shamOn;
+    if (payment === 'shamcash' && !shamOn) fail_('PAYMENT', 'الدفع عبر شام كاش غير متاح حالياً.');
+    if (payment === 'cod' && !codOn) fail_('PAYMENT', 'الدفع عند الاستلام غير متاح حالياً.');
+    if (payment === 'shamcash' && !txn) fail_('INVALID', 'اكتب رقم عملية التحويل.');
+
+    var byId = {};
+    readProducts_().forEach(function (p) { byId[p.id] = p; });
+    var now = Date.now();
+    var lines = [];
+    var subtotal = 0;
+    var short = [];
+    var gone = [];
+    order.forEach(function (id) {
+      var p = byId[id];
+      if (!p || !p.available) { gone.push({ id: id, name: p ? p.name : '', available: 0 }); return; }
+      var qty = merged[id];
+      if (p.stock !== null && qty > p.stock) { short.push({ id: id, name: p.name, available: Math.max(0, p.stock) }); return; }
+      var price = effectivePrice_(p, now);
+      subtotal += price * qty;
+      lines.push({ p: p, id: id, name: p.name, unit: p.unit, qty: qty, price: price });
+    });
+    if (gone.length) fail_('UNAVAILABLE', 'بعض المنتجات لم تعد متوفرة.', { items: gone });
+    if (short.length) fail_('STOCK', 'بعض المنتجات لا تكفي الكمية المطلوبة.', { items: short });
+
+    var fee = Number(settings.delivery_fee) || 0;
+    var minOrder = Number(settings.min_order) || 0;
+    if (minOrder > 0 && subtotal < minOrder) fail_('MIN_ORDER', 'الحد الأدنى للطلب ' + minOrder + '.', { minOrder: minOrder });
+    if (o.expectedSubtotal !== undefined && Math.abs(Number(o.expectedSubtotal) - subtotal) > 0.001) fail_('PRICE_CHANGED', 'تغيّرت الأسعار. راجع سلتك.', { subtotal: subtotal, deliveryFee: fee });
+    if (o.expectedFee !== undefined && Math.abs(Number(o.expectedFee) - fee) > 0.001) fail_('PRICE_CHANGED', 'تغيّرت أجرة التوصيل. راجع طلبك.', { subtotal: subtotal, deliveryFee: fee });
+
+    // خصم المخزون
+    var psh = sheet_(SHEET_PRODUCTS);
+    ensureCols_(psh);
+    lines.forEach(function (l) {
+      if (l.p.stock !== null) psh.getRange(l.p.row, 9, 1, 1).setValues([[l.p.stock - l.qty]]);
+    });
+
+    var seq = Number(props_().getProperty('ORDER_SEQ') || ORDER_SEQ_START) + 1;
+    props_().setProperty('ORDER_SEQ', String(seq));
+    var orderId = 'A' + seq;
+    var total = subtotal + fee;
+    var details = lines.map(function (l) { return { id: l.id, name: l.name, unit: l.unit, qty: l.qty, price: l.price }; });
+    var text = lines.map(function (l) { return l.name + ' × ' + l.qty; }).join('\n');
+
+    var osh = ordersSheet_();
+    var row = Math.max(osh.getLastRow(), 1) + 1;
+    var rng = osh.getRange(row, 1, 1, ORDER_HEADERS.length);
+    try { rng.setNumberFormats([['@', '@', '@', '@', '@', '@', '@', '@', '@', 'General', 'General', 'General', '@', '@', '@']]); } catch (e) {}
+    rng.setValues([[orderId, new Date().toISOString(), 'جديد', name, phone, mapLink, address, notes, text, subtotal, fee, total,
+      payment === 'shamcash' ? 'شام كاش' : 'عند الاستلام', txn, JSON.stringify(details)]]);
+
+    bump_(kOk, 3600);
+    bump_('ok:all', 600);
+    return { ok: true, orderId: orderId, subtotal: subtotal, deliveryFee: fee, total: total, items: details };
+  });
+}
+
+function parseOrderRow_(r, row) {
+  var items = [];
+  try { items = JSON.parse(String(r[14] || '[]')); } catch (e) {}
+  return {
+    row: row, id: String(r[0]), date: String(r[1] || ''), status: String(r[2] || ''), name: String(r[3] || ''), phone: String(r[4] || ''),
+    mapLink: String(r[5] || ''), address: String(r[6] || ''), notes: String(r[7] || ''), subtotal: Number(r[9]) || 0, deliveryFee: Number(r[10]) || 0,
+    total: Number(r[11]) || 0, payment: String(r[12] || ''), txn: String(r[13] || ''), items: items
+  };
+}
+
+function ordersList_(req) {
+  var ssId = props_().getProperty('ORDERS_SS_ID');
+  if (!ssId) return { ok: true, orders: [], counts: {}, url: '' };
+  var osh = ordersSheet_();
+  var last = osh.getLastRow();
+  var counts = {};
+  ORDER_STATUSES.forEach(function (s) { counts[s] = 0; });
+  var orders = [];
+  if (last >= 2) {
+    var from = Math.max(2, last - ORDERS_LIST_LIMIT + 1);
+    osh.getRange(from, 1, last - from + 1, ORDER_HEADERS.length).getValues().forEach(function (r, i) {
+      if (!String(r[0] || '').trim()) return;
+      var o = parseOrderRow_(r, from + i);
+      orders.push(o);
+      if (counts[o.status] !== undefined) counts[o.status]++;
+    });
+  }
+  orders.reverse();
+  var status = req && req.status;
+  if (status && ORDER_STATUSES.indexOf(status) >= 0) orders = orders.filter(function (o) { return o.status === status; });
+  return { ok: true, orders: orders, counts: counts, url: ordersSS_().getUrl(), time: new Date().toISOString() };
+}
+
+function orderStatus_(id, status) {
+  if (ORDER_STATUSES.indexOf(status) < 0) fail_('INVALID', 'حالة غير صحيحة.');
+  var osh = ordersSheet_();
+  var last = osh.getLastRow();
+  var row = 0;
+  if (last >= 2) {
+    var ids = osh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(id)) { row = i + 2; break; }
+  }
+  if (!row) fail_('NOT_FOUND', 'الطلب غير موجود.');
+  var cur = String(osh.getRange(row, 3, 1, 1).getValues()[0][0]);
+  if (cur === 'ملغي') fail_('FINAL', 'لا يمكن تغيير حالة طلب ملغي.');
+  if (cur === status) return { ok: true, id: String(id), status: status, restored: [] };
+  osh.getRange(row, 3, 1, 1).setValues([[status]]);
+  var restored = [];
+  if (status === 'ملغي') restored = restoreStock_(osh.getRange(row, 15, 1, 1).getValues()[0][0]);
+  return { ok: true, id: String(id), status: status, restored: restored };
+}
+
+// إلغاء الطلب يعيد الكميات للمخزون (للمنتجات التي تتبع مخزونها فقط)
+function restoreStock_(detailsJson) {
+  var items = [];
+  try { items = JSON.parse(String(detailsJson || '[]')); } catch (e) {}
+  var sh = sheet_(SHEET_PRODUCTS);
+  ensureCols_(sh);
+  var byId = {};
+  readProducts_().forEach(function (p) { byId[p.id] = p; });
+  var restored = [];
+  items.forEach(function (it) {
+    var p = byId[String(it.id)];
+    if (p && p.stock !== null) {
+      sh.getRange(p.row, 9, 1, 1).setValues([[p.stock + Number(it.qty)]]);
+      restored.push({ id: p.id, qty: Number(it.qty) });
+    }
+  });
+  return restored;
+}
+
 /* ============================ الإعداد والاختبار ============================ */
 
 function randomId_() {
   return Utilities.getUuid().replace(/-/g, '').slice(0, 8).toUpperCase();
+}
+
+// ترقية ورقة المنتجات القديمة (8 أعمدة) إلى 11: الكمية، السعر قبل الخصم، ينتهي العرض
+function migrateProducts_(sh) {
+  ensureCols_(sh);
+  var hdr = sh.getRange(1, 1, 1, PRODUCT_COLS).getValues()[0];
+  var bad = [];
+  for (var i = 8; i < PRODUCT_COLS; i++) {
+    var cur = String(hdr[i] || '').trim();
+    if (cur === '') sh.getRange(1, i + 1, 1, 1).setValues([[PRODUCT_HEADERS[i]]]);
+    else if (cur !== PRODUCT_HEADERS[i]) bad.push('العمود ' + (i + 1) + ' يحوي "' + cur + '"');
+  }
+  return bad.length ? { ok: false, detail: 'أعمدة غير متوقعة: ' + bad.join('، ') + '. أفرغها أو انقل بياناتها.' } : { ok: true, detail: '' };
 }
 
 function setup_() {
@@ -527,7 +841,8 @@ function setup_() {
   try {
     var p = sheet_(SHEET_PRODUCTS, true);
     ensureHeaders_(p, PRODUCT_HEADERS);
-    add('products', 'ورقة المنتجات جاهزة', true);
+    var mig = migrateProducts_(p);
+    add('products', 'ورقة المنتجات جاهزة (مع الكمية والعروض)', mig.ok, mig.detail);
   } catch (e) { add('products', 'ورقة المنتجات', false, e.message); }
 
   try {
@@ -557,6 +872,14 @@ function setup_() {
     add('folder', 'مجلد الصور جاهز ومشارَك للعرض', true, folderUrl);
   } catch (e) { add('folder', 'مجلد الصور', false, e.message); }
 
+  var ordersUrl = '';
+  try {
+    var oss = ordersSS_();
+    ordersUrl = oss.getUrl();
+    ordersSheet_();
+    add('orders', 'ملف الطلبات جاهز وخاص (لا يراه العملاء)', true, ordersUrl);
+  } catch (e) { add('orders', 'ملف الطلبات', false, e.message); }
+
   try {
     DriveApp.getFileById(ss_().getId()).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     add('sheetShare', 'الجدول مشارَك للقراءة فقط (يقرأه العملاء ولا يعدّلونه)', true);
@@ -573,6 +896,7 @@ function setup_() {
     checks: checks,
     storeId: storeId,
     folderUrl: folderUrl,
+    ordersUrl: ordersUrl,
     sheetId: ss_().getId(),
     sheetUrl: ss_().getUrl()
   };
@@ -613,9 +937,21 @@ function bootstrap_() {
   cats = settings.categories ? categoriesFromSettings_() : DEFAULT_CATEGORIES.slice();
   var folderUrl = '';
   try { var fid = props_().getProperty('FOLDER_ID'); if (fid) folderUrl = DriveApp.getFolderById(fid).getUrl(); } catch (e) {}
+  var newOrders = 0;
+  var ordersUrl = '';
+  try {
+    if (props_().getProperty('ORDERS_SS_ID')) {
+      var od = ordersList_({});
+      newOrders = od.counts['جديد'] || 0;
+      ordersUrl = od.url;
+    }
+  } catch (e) {}
   return {
     ok: true,
     version: APP_VERSION,
+    newOrders: newOrders,
+    ordersUrl: ordersUrl,
+    lowStock: Number(settings.low_stock) >= 0 && settings.low_stock !== undefined && settings.low_stock !== '' ? Number(settings.low_stock) : 5,
     storeId: settings.store_id || props_().getProperty('STORE_ID') || '',
     products: products,
     categories: cats,

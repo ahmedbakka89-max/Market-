@@ -29,7 +29,7 @@ export function parseCSV(text) {
   return rows.filter((r) => r.some((v) => String(v).trim() !== ''))
 }
 
-function toLatinDigits(v) {
+export function toLatinDigits(v) {
   return String(v ?? '')
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
@@ -139,6 +139,16 @@ async function getText(url) {
   return t
 }
 
+// نهاية يوم التاريخ YYYY-MM-DD بتوقيت الجهاز
+export function offerExpired(until) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(until || '').trim())
+  if (!m) return false
+  return Date.now() > new Date(+m[1], +m[2] - 1, +m[3], 23, 59, 59).getTime()
+}
+
+export const MAX_QTY = 99
+export const maxQty = (p) => (p && p.stock !== null && p.stock !== undefined ? Math.min(p.stock, MAX_QTY) : MAX_QTY)
+
 export async function loadProducts() {
   const rows = parseCSV(await getText(sheetCsvUrl('المنتجات')))
   const list = []
@@ -147,11 +157,24 @@ export async function loadProducts() {
     if (!name) return
     if (name === 'الاسم' || clean(r[7]) === 'متوفر') return // header row
     if (clean(r[7]) !== 'نعم') return
+    // الكمية (عمود 9): فارغ = غير محدودة. العرض: السعر الحالي (3) أقل من السعر قبل الخصم (10) حتى تاريخ الانتهاء (11)
+    const stockRaw = clean(r[8])
+    const stock = stockRaw === '' ? null : Math.max(0, Math.floor(cleanNumber(stockRaw)))
+    let price = cleanNumber(r[3])
+    const oldRaw = clean(r[9]) === '' ? 0 : cleanNumber(r[9])
+    let oldPrice = 0
+    if (oldRaw > price) {
+      if (offerExpired(clean(r[10]))) price = oldRaw // انتهى العرض: يعود السعر الأصلي
+      else oldPrice = oldRaw
+    }
     list.push({
       id: clean(r[0]) || `p${idx}`,
       name,
       category: clean(r[2]) || 'أخرى',
-      price: cleanNumber(r[3]),
+      price,
+      oldPrice,
+      stock,
+      soldOut: stock !== null && stock <= 0,
       unit: clean(r[4]),
       description: clean(r[5]),
       image: driveToDirect(r[6]),
@@ -171,9 +194,8 @@ export async function loadSettings() {
   return out
 }
 
-export const REQUIRED_SETTINGS = [
-  'shop_whatsapp', 'shamcash_qr', 'shamcash_holder', 'currency', 'delivery_fee', 'min_order',
-]
+// المطلوب فعلاً لعمل الطلبات: رقم واتساب المتجر. باقي الإعدادات لها قيم افتراضية أو تُضبط من لوحة التحكم
+export const REQUIRED_SETTINGS = ['shop_whatsapp']
 
 export function missingSettings(raw = {}) {
   return REQUIRED_SETTINGS.filter((k) => !clean(raw[k]))

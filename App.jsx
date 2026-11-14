@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Search, CloudRain, Droplet } from 'lucide-react'
 import DeveloperSheet from './DeveloperSheet'
 import Admin from './Admin'
+import { getToken } from './scriptApi'
 import ProductImage from './ProductImage'
 import { DEVELOPER } from './config'
 import ProductCard from './ProductCard'
@@ -11,7 +12,7 @@ import SentScreen from './SentScreen'
 import { readPending, clearPending } from './external'
 import {
   loadProducts, loadSettings, normalizeSettings, missingSettings, buildCategories,
-  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct, BRAND, hexToTriplet,
+  readCache, writeCache, DEMO_PRODUCTS, fmt, fmtTime, matchProduct, BRAND, hexToTriplet, maxQty,
 } from './store'
 
 export default function App() {
@@ -133,6 +134,23 @@ export default function App() {
 
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }) }, [searching])
 
+  useEffect(() => {
+    if (!products.length) return
+    const byId = new Map(products.map((p) => [p.id, p]))
+    setCart((c) => {
+      let changed = false
+      const next = {}
+      Object.keys(c).forEach((id) => {
+        const p = byId.get(id)
+        if (!p || p.soldOut) { changed = true; return }
+        const q = Math.min(c[id], maxQty(p))
+        if (q !== c[id]) changed = true
+        next[id] = q
+      })
+      return changed ? next : c
+    })
+  }, [products])
+
   const items = useMemo(
     () => products.filter((p) => cart[p.id] > 0).map((p) => ({ product: p, qty: cart[p.id] })),
     [products, cart],
@@ -140,7 +158,14 @@ export default function App() {
   const count = items.reduce((a, i) => a + i.qty, 0)
   const subtotal = items.reduce((a, i) => a + i.qty * i.product.price, 0)
 
-  const inc = (p) => { setCart((c) => ({ ...c, [p.id]: (c[p.id] || 0) + 1 })); setBump((b) => b + 1) }
+  const inc = (p) => {
+    setCart((c) => {
+      const cur = c[p.id] || 0
+      if (p.soldOut || cur >= maxQty(p)) return c // لا يتجاوز المخزون المتوفر
+      return { ...c, [p.id]: cur + 1 }
+    })
+    setBump((b) => b + 1)
+  }
   const dec = (p) => setCart((c) => {
     const n = (c[p.id] || 0) - 1
     const next = { ...c }
@@ -176,6 +201,7 @@ export default function App() {
         message={pending.message}
         whatsapp={pending.whatsapp}
         method={pending.method}
+        orderId={pending.orderId}
         onDone={() => { clearPending(); setPending(null) }}
       />
     )
@@ -194,6 +220,7 @@ export default function App() {
         settings={settings}
         subtotal={subtotal}
         onBack={() => setView('shop')}
+        onRefresh={() => load(true)}
         onDone={() => { setCart({}); setView('shop') }}
       />
     )
@@ -336,7 +363,7 @@ export default function App() {
               </div>
             )}
 
-            {status === 'ready' && setSource !== 'none' && missing.length > 0 && (
+            {status === 'ready' && setSource !== 'none' && missing.length > 0 && !!getToken() && (
               <div className="rise mb-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl p-3 text-sm flex items-start gap-2">
                 <AlertTriangle size={18} className="shrink-0 mt-0.5" />
                 <span>
