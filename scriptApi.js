@@ -13,6 +13,14 @@ const SCRIPT_URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^/]+\/|mac
 
 export const isScriptUrl = (u) => SCRIPT_URL_RE.test(String(u || '').trim())
 export const getScriptUrl = () => lsGet(K_URL) || DEFAULT_SCRIPT_URL || ''
+
+// رابط السكربت للعميل: المضبوط على الجهاز، ثم المنشور في إعدادات المتجر (الجدول)، ثم المضبوط عند البناء
+export function resolveScriptUrl(fromSettings) {
+  const local = lsGet(K_URL)
+  if (local && isScriptUrl(local)) return local
+  if (fromSettings && isScriptUrl(fromSettings)) return String(fromSettings).trim()
+  return DEFAULT_SCRIPT_URL && isScriptUrl(DEFAULT_SCRIPT_URL) ? DEFAULT_SCRIPT_URL : ''
+}
 export const getToken = () => lsGet(K_TOKEN) || ''
 export const setToken = (t) => lsSet(K_TOKEN, t)
 export const clearToken = () => lsDel(K_TOKEN)
@@ -29,8 +37,8 @@ export class ApiError extends Error {
 
 export const errMessage = (e) => (e && e.message) || 'حدث خطأ غير متوقع.'
 
-export async function api(action, payload = {}, { auth = true, timeoutMs = 45000 } = {}) {
-  const url = getScriptUrl()
+export async function api(action, payload = {}, { auth = true, timeoutMs = 45000, url: urlOverride } = {}) {
+  const url = urlOverride || getScriptUrl()
   if (!url) throw new ApiError('NO_URL', 'لم يُضبط رابط السكربت بعد.')
   const body = JSON.stringify({ action, ...(auth ? { token: getToken() } : {}), ...payload })
   const ctl = new AbortController()

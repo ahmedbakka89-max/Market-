@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowRight, User, Phone, MapPin, Wallet, Banknote,
   Copy, Check, Send, Info, ClipboardPaste, StickyNote, Hash, LocateFixed, Loader2, RefreshCw, AlertTriangle,
 } from 'lucide-react'
 import ProductImage from './ProductImage'
 import { fmt, toLatinDigits } from './store'
-import { api, getScriptUrl } from './scriptApi'
+import { api, resolveScriptUrl } from './scriptApi'
+import { enqueue, newClientId } from './outbox'
 import SentScreen from './SentScreen'
 import { openWhatsApp, copyText, canReadClipboard, readClipboard, savePending, clearPending } from './external'
 
@@ -29,6 +30,8 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone, on
   const [sent, setSent] = useState(false)
   const [openFailed, setOpenFailed] = useState(false)
   const [pasteOk, setPasteOk] = useState(canReadClipboard)
+  const clientIdRef = useRef(newClientId())
+  const [reg, setReg] = useState({ state: 'none', reason: '' })
   const [sending, setSending] = useState(false)
   const [orderErr, setOrderErr] = useState(null)
   const [orderId, setOrderId] = useState('')
@@ -119,25 +122,30 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone, on
     if (!valid || sending) return
     setOrderErr(null)
     let oid = ''
-    if (getScriptUrl()) {
+    let regState = 'nourl'
+    let regReason = 'NO_URL'
+    const url = resolveScriptUrl(settings.scriptUrl)
+    if (url) {
+      const order = {
+        name: name.trim(),
+        phone: toLatinDigits(phone.trim()),
+        address: address.trim(),
+        notes: notes.trim(),
+        lat: gps ? gps.lat : undefined,
+        lng: gps ? gps.lng : undefined,
+        payment: method,
+        txn: method === 'shamcash' ? toLatinDigits(txn.trim()) : '',
+        items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
+        expectedSubtotal: subtotal,
+        expectedFee: deliveryFee,
+        clientId: clientIdRef.current,
+      }
       setSending(true)
       try {
-        const r = await api('order.create', {
-          order: {
-            name: name.trim(),
-            phone: toLatinDigits(phone.trim()),
-            address: address.trim(),
-            notes: notes.trim(),
-            lat: gps ? gps.lat : undefined,
-            lng: gps ? gps.lng : undefined,
-            payment: method,
-            txn: method === 'shamcash' ? toLatinDigits(txn.trim()) : '',
-            items: items.map((i) => ({ id: i.product.id, qty: i.qty })),
-            expectedSubtotal: subtotal,
-            expectedFee: deliveryFee,
-          },
-        }, { auth: false, timeoutMs: 20000 })
+        const r = await api('order.create', { order }, { auth: false, timeoutMs: 20000, url })
         oid = r.orderId
+        regState = 'ok'
+        regReason = ''
       } catch (e) {
         if (BUSINESS.includes(e.code)) {
           setSending(false)
@@ -145,12 +153,16 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone, on
           if (onRefresh) onRefresh()
           return
         }
-        // مشكلة اتصال أو مهلة: نكمل عبر واتساب
+        // مشكلة اتصال أو مهلة: نكمل عبر واتساب، ونعيد تسجيل الطلب تلقائياً لاحقاً بنفس المعرّف (بلا تكرار)
+        regState = 'queued'
+        regReason = e.code || 'ERROR'
+        enqueue({ clientId: clientIdRef.current, url, order })
       }
       setSending(false)
     }
     const msg = buildMessage(oid)
-    savePending({ message: msg, whatsapp, method, orderId: oid })
+    savePending({ message: msg, whatsapp, method, orderId: oid, clientId: clientIdRef.current, regState, regReason })
+    setReg({ state: regState, reason: regReason })
     const ok = openWhatsApp(whatsapp, msg)
     setOrderId(oid)
     setSentMsg(msg)
@@ -159,7 +171,7 @@ export default function Checkout({ items, settings, subtotal, onBack, onDone, on
   }
 
   if (sent) {
-    return <SentScreen message={sentMsg} whatsapp={whatsapp} method={method} orderId={orderId} openFailed={openFailed} onDone={() => { clearPending(); onDone() }} />
+    return <SentScreen message={sentMsg} whatsapp={whatsapp} method={method} orderId={orderId} reg={{ ...reg, clientId: clientIdRef.current }} openFailed={openFailed} onDone={() => { clearPending(); onDone() }} />
   }
 
   const fieldCls = (bad) =>

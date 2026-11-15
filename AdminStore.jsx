@@ -337,7 +337,7 @@ function Checklist({ checks }) {
   )
 }
 
-export function SyncTab({ data, toast, onChanged, refresh, onUrlChanged }) {
+export function SyncTab({ data, patchData, toast, onChanged, refresh, onUrlChanged }) {
   const [scriptUrl, setScriptUrlState] = useState(getScriptUrl())
   const [sheetLink, setSheetLink] = useState(sheetEditUrl())
   const [busy, setBusy] = useState('')
@@ -375,6 +375,16 @@ export function SyncTab({ data, toast, onChanged, refresh, onUrlChanged }) {
     } catch (e) {
       setReport({ title: 'إعداد المتجر', ok: false, checks: [{ key: 'net', label: 'فشل الإعداد', ok: false, detail: errMessage(e) }] })
     } finally { setBusy('') }
+  }
+
+  const published = !!data.settings.script_url && isScriptUrl(data.settings.script_url)
+  const publishUrl = async () => {
+    setBusy('publish')
+    try {
+      const r = await api('settings.save', { values: { script_url: getScriptUrl() } })
+      patchData((d) => ({ ...d, settings: r.settings }))
+      toast('تم نشر الرابط للعملاء')
+    } catch (e) { toast(errMessage(e), 'err') } finally { setBusy('') }
   }
 
   const saveUrl = () => {
@@ -449,6 +459,18 @@ export function SyncTab({ data, toast, onChanged, refresh, onUrlChanged }) {
             <button onClick={saveUrl} className="shrink-0 h-12 px-4 rounded-2xl bg-stone-100 text-stone-700 font-semibold hover:bg-stone-200">حفظ</button>
           </div>
         </Field>
+
+        <div className={`rounded-xl p-2.5 text-sm flex items-start gap-2 ${published ? 'bg-primary/5 text-primary' : 'bg-amber-50 text-amber-800'}`}>
+          {published ? <CheckCircle2 size={17} className="shrink-0 mt-0.5" /> : <AlertTriangle size={17} className="shrink-0 mt-0.5" />}
+          <span className="flex-1">
+            {published ? 'الرابط منشور للعملاء: تطبيقاتهم تسجّل الطلبات بلوحة التحكم تلقائياً.' : 'الرابط غير منشور للعملاء: طلباتهم تصلك بواتساب فقط ولا تظهر هنا.'}
+            {!published && (
+              <button onClick={publishUrl} disabled={busy === 'publish'} className="mr-2 underline font-semibold">
+                {busy === 'publish' ? 'جاري النشر...' : 'نشر الآن'}
+              </button>
+            )}
+          </span>
+        </div>
 
         <Field label="رابط Google Sheets المرجعي" hint="يقرأ منه هذا الجهاز. تطبيق العملاء مرتبط بجدول المتجر عند بناء التطبيق.">
           <div className="flex gap-2">

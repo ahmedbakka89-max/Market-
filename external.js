@@ -173,6 +173,12 @@ export function readPending() {
   } catch { return null }
 }
 export function clearPending() { lsDel(K_PENDING) }
+export function patchPending(clientId, patch) {
+  try {
+    const v = JSON.parse(lsGet(K_PENDING) || 'null')
+    if (v && v.clientId === clientId) lsSet(K_PENDING, JSON.stringify({ ...v, ...patch }))
+  } catch { /* ignore */ }
+}
 
 // نسخ نص إلى الحافظة (مع بديل للمتصفحات القديمة)
 export async function copyText(text) {

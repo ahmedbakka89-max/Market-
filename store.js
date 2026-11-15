@@ -1,4 +1,5 @@
 import { SHEET_ID, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
+import { isScriptUrl } from './scriptApi'
 
 export const BRAND = { name: 'أيلول', tag: 'للتسوق' }
 export const DEFAULT_SHOP_NAME = `${BRAND.name} ${BRAND.tag}`
@@ -241,6 +242,7 @@ export function normalizeSettings(raw = {}) {
     storeLogo: clean(raw.store_logo),
     primaryColor: isHexColor(color) && luminance(color) < 0.55 ? color : '',
     storeId: clean(raw.store_id),
+    scriptUrl: isScriptUrl(clean(raw.script_url)) ? clean(raw.script_url) : '',
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),
     shamCode: clean(raw.shamcash_qr),
     shamHolder: clean(raw.shamcash_holder),

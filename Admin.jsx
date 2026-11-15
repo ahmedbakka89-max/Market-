@@ -47,6 +47,13 @@ export default function Admin({ onClose, onChanged }) {
     setStage('boot')
     try {
       const d = await refresh()
+      // ننشر رابط السكربت بالإعدادات (علناً) ليسجّل تطبيق كل عميل طلباته دون ضبط يدوي
+      const mine = getScriptUrl()
+      if (mine && d.settings.script_url !== mine) {
+        api('settings.save', { values: { script_url: mine } })
+          .then((r) => setData((x) => (x ? { ...x, settings: r.settings } : x)))
+          .catch(() => { /* سكربت قديم: يُحدَّث لاحقاً */ })
+      }
       if (d.newOrders > 0) setTab('orders')
       setStage('panel')
     } catch (e) {

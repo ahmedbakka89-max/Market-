@@ -1,9 +1,39 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Copy, Check, ExternalLink, RefreshCw, Share2, AlertTriangle } from 'lucide-react'
 import { openWhatsApp, copyText, canShare, IS_WEBVIEW } from './external'
 
-export default function SentScreen({ message, whatsapp, method, orderId = '', openFailed = false, onDone }) {
+const REASONS = {
+  NO_URL: 'رابط نظام المتجر غير متاح لهذا التطبيق',
+  NETWORK: 'لا يوجد اتصال بالإنترنت',
+  TIMEOUT: 'انتهت مهلة الاتصال',
+  BAD_RESPONSE: 'ردّ غير متوقع من نظام المتجر',
+  ERROR: 'خطأ مؤقت في نظام المتجر',
+  RATE: 'عدد كبير من الطلبات، حاول بعد قليل',
+  STOCK: 'الكمية لم تعد متوفرة',
+  UNAVAILABLE: 'منتج لم يعد متوفراً',
+  PRICE_CHANGED: 'تغيّرت الأسعار',
+  MIN_ORDER: 'أقل من الحد الأدنى للطلب',
+  PAYMENT: 'طريقة الدفع غير متاحة',
+  INVALID: 'بيانات الطلب غير مقبولة',
+}
+
+export default function SentScreen({ message, whatsapp, method, orderId: orderIdProp = '', reg = null, openFailed = false, onDone }) {
   const [copiedKey, setCopiedKey] = useState('')
+  const [orderId, setOrderId] = useState(orderIdProp)
+  const [state, setState] = useState(reg ? reg.state : orderIdProp ? 'ok' : 'none')
+  const [reason, setReason] = useState(reg ? reg.reason : '')
+
+  // عند نجاح إعادة التسجيل التلقائي (أو سقوطه) نحدّث الشاشة
+  useEffect(() => {
+    const onReg = (e) => {
+      const d = e.detail || {}
+      if (!reg || d.clientId !== reg.clientId) return
+      if (d.orderId) { setOrderId(d.orderId); setState('ok') }
+      else if (d.failed) { setState('failed'); setReason(d.failed) }
+    }
+    window.addEventListener('khodra-order-registered', onReg)
+    return () => window.removeEventListener('khodra-order-registered', onReg)
+  }, [reg])
   const flash = (k) => { setCopiedKey(k); setTimeout(() => setCopiedKey(''), 1800) }
   const copy = async (text, key) => { if (await copyText(text)) flash(key) }
 
@@ -18,6 +48,16 @@ export default function SentScreen({ message, whatsapp, method, orderId = '', op
           <p className="mt-2 inline-flex items-center gap-2 px-4 h-9 rounded-full bg-primary/10 text-primary font-display font-bold">
             رقم طلبك: <span dir="ltr">{orderId}</span>
           </p>
+        )}
+        {!orderId && (state === 'queued' || state === 'nourl' || state === 'failed') && (
+          <div className="mt-3 text-right rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm p-3 leading-relaxed">
+            <p className="font-semibold">
+              {state === 'queued' && 'تعذّر تسجيل طلبك بالنظام الآن، وسنعيد المحاولة تلقائياً. طلبك وصل عبر واتساب.'}
+              {state === 'nourl' && 'طلبك سيصل عبر واتساب. (لم يُسجَّل بلوحة المتجر لأن رابط النظام غير متاح في هذا التطبيق.)'}
+              {state === 'failed' && 'لم يُسجَّل طلبك بلوحة المتجر، لكن رسالة واتساب هي المعتمدة.'}
+            </p>
+            {reason && <p className="mt-1 text-xs text-amber-800/80">السبب: {REASONS[reason] || reason} <span dir="ltr">({reason})</span></p>}
+          </div>
         )}
         <p className="text-stone-600 mt-2 leading-relaxed">
           اضغط "إرسال" داخل محادثة واتساب لإيصال الطلب للمتجر.

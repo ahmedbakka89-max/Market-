@@ -3,6 +3,7 @@ import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Searc
 import DeveloperSheet from './DeveloperSheet'
 import Admin from './Admin'
 import { getToken } from './scriptApi'
+import { flushOutbox } from './outbox'
 import ProductImage from './ProductImage'
 import { DEVELOPER } from './config'
 import ProductCard from './ProductCard'
@@ -81,6 +82,15 @@ export default function App() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  // إعادة تسجيل الطلبات المعلّقة (انقطاع سابق): عند الفتح وعودة الإنترنت وكل دقيقة
+  useEffect(() => {
+    const run = () => { flushOutbox() }
+    run()
+    const id = setInterval(run, 60000)
+    window.addEventListener('online', run)
+    return () => { clearInterval(id); window.removeEventListener('online', run) }
+  }, [])
 
   // مزامنة تلقائية: عند عودة الإنترنت، وعند العودة للتطبيق بعد أكثر من دقيقة
   useEffect(() => {
@@ -202,6 +212,7 @@ export default function App() {
         whatsapp={pending.whatsapp}
         method={pending.method}
         orderId={pending.orderId}
+        reg={pending.clientId ? { state: pending.regState || (pending.orderId ? 'ok' : 'none'), reason: pending.regReason || '', clientId: pending.clientId } : null}
         onDone={() => { clearPending(); setPending(null) }}
       />
     )

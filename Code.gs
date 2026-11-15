@@ -13,7 +13,7 @@
  * ولا توجد أي كلمة مرور أو مفتاح داخل التطبيق. كل عملية كتابة تتطلب جلسة صالحة.
  */
 
-var APP_VERSION = '1.2.0';
+var APP_VERSION = '1.3.0';
 
 var SHEET_PRODUCTS = 'المنتجات';
 var SHEET_SETTINGS = 'الإعدادات';
@@ -59,12 +59,14 @@ var SETTING_DEFS = [
   ['pay_shamcash', '1', 'تفعيل الدفع عبر شام كاش (1 = مفعّل، 0 = معطّل)'],
   ['pay_cod', '1', 'تفعيل الدفع عند الاستلام (1 = مفعّل، 0 = معطّل)'],
   ['categories', DEFAULT_CATEGORIES.join('، '), 'التصنيفات مفصولة بفاصلة'],
+  ['script_url', '', 'رابط السكربت للعملاء ليسجّلوا طلباتهم (يُضبط تلقائياً)'],
   ['low_stock', '5', 'تنبيه المخزون: عند وصول الكمية لهذا الرقم أو أقل'],
   ['store_id', '', 'معرّف المتجر (يُنشأ تلقائياً)']
 ];
 // مفاتيح لا يكتبها التطبيق مباشرة
 var READONLY_SETTINGS = { store_id: 1 };
-var SETTING_MAX_LEN = { store_desc: 500, store_address: 200, categories: 2000, store_logo: 2000, shamcash_qr: 300, currency: 12, shop_whatsapp: 120, store_phone: 40 };
+var SCRIPT_URL_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[^\/]+\/|macros\/)s\/[\w-]+\/exec$/;
+var SETTING_MAX_LEN = { script_url: 300, store_desc: 500, store_address: 200, categories: 2000, store_logo: 2000, shamcash_qr: 300, currency: 12, shop_whatsapp: 120, store_phone: 40 };
 
 /* ============================ القائمة داخل الجدول ============================ */
 
@@ -89,7 +91,7 @@ function menuSetPassword() {
 }
 
 function menuSetup() {
-  var res = setup_();
+  var res = setup_('');
   var lines = res.checks.map(function (c) { return (c.ok ? '✓ ' : '✗ ') + c.label + (c.detail ? ' — ' + c.detail : ''); });
   SpreadsheetApp.getUi().alert('تهيئة المتجر\n\n' + lines.join('\n'));
 }
@@ -128,7 +130,7 @@ function route_(req) {
     case 'logout': return logout_(req.token);
     case 'bootstrap': return bootstrap_();
     case 'diagnose': return diagnose_();
-    case 'setup': return withLock_(function () { return setup_(); });
+    case 'setup': return withLock_(function () { return setup_(req.scriptUrl); });
     case 'product.save': return withLock_(function () { return productSave_(req.product || {}); });
     case 'product.delete': return withLock_(function () { return productDelete_(req.id); });
     case 'categories.save': return withLock_(function () { return categoriesSave_(req.list, req.renames); });
@@ -490,6 +492,7 @@ function settingsSave_(values) {
     var v = str_(values[k], max, k, false);
     if (k === 'primary_color' && !colorOk_(v)) fail_('INVALID', 'اللون يجب أن يكون بصيغة #RRGGBB.');
     if (k === 'store_logo') v = url_(v);
+    if (k === 'script_url' && v !== '' && !SCRIPT_URL_RE.test(v)) fail_('INVALID', 'رابط السكربت غير صحيح.');
     if (k === 'low_stock' && v !== '') {
       var ls = Number(v);
       if (!isFinite(ls) || ls < 0 || ls > 1000000 || Math.floor(ls) !== ls) fail_('INVALID', 'حد تنبيه المخزون يجب أن يكون عدداً صحيحاً.');
@@ -650,6 +653,8 @@ function createOrder_(o) {
   var address = str_(o.address, 300, 'العنوان', false);
   var notes = str_(o.notes, 300, 'الملاحظات', false);
   var txn = str_(o.txn, 60, 'رقم العملية', false);
+  var clientId = String(o.clientId || '');
+  if (clientId && !/^[A-Za-z0-9-]{8,64}$/.test(clientId)) fail_('INVALID', 'معرّف الطلب غير صحيح.');
 
   var mapLink = '';
   if (o.lat !== undefined && o.lat !== null && o.lng !== undefined && o.lng !== null && o.lat !== '' && o.lng !== '') {
@@ -676,6 +681,12 @@ function createOrder_(o) {
     if (merged[id] > 99) fail_('INVALID', 'كمية غير صحيحة.');
   });
 
+  // إعادة إرسال نفس الطلب (بعد انقطاع الاتصال) لا تُنشئ طلباً مكرراً ولا تخصم المخزون مرتين
+  var dupKey = clientId ? 'cid:' + clientId : '';
+  if (dupKey) {
+    var prev = CacheService.getScriptCache().get(dupKey);
+    if (prev) { var pr = JSON.parse(prev); pr.duplicate = true; return pr; }
+  }
   // حماية النقطة العامة من الإغراق: محاولات كل رقم، وطلبات ناجحة لكل رقم ولكل المتجر.
   // المحاولات الفاشلة لا تستهلك حصة المتجر العامة حتى لا تعطّل الطلبات الحقيقية.
   var kAtt = 'att:' + sha_('p:' + pd);
@@ -685,6 +696,10 @@ function createOrder_(o) {
   bump_(kAtt, 3600);
 
   return withLock_(function () {
+    if (dupKey) {
+      var again = CacheService.getScriptCache().get(dupKey);
+      if (again) { var ag = JSON.parse(again); ag.duplicate = true; return ag; }
+    }
     var settings = settingsObject_();
     var shamOn = settings.pay_shamcash !== '0' && String(settings.shamcash_qr || '').trim() !== '';
     var codOn = settings.pay_cod !== '0' || !shamOn;
@@ -740,7 +755,9 @@ function createOrder_(o) {
 
     bump_(kOk, 3600);
     bump_('ok:all', 600);
-    return { ok: true, orderId: orderId, subtotal: subtotal, deliveryFee: fee, total: total, items: details };
+    var result = { ok: true, orderId: orderId, subtotal: subtotal, deliveryFee: fee, total: total, items: details };
+    if (dupKey) CacheService.getScriptCache().put(dupKey, JSON.stringify(result), 21600);
+    return result;
   });
 }
 
@@ -834,7 +851,17 @@ function migrateProducts_(sh) {
   return bad.length ? { ok: false, detail: 'أعمدة غير متوقعة: ' + bad.join('، ') + '. أفرغها أو انقل بياناتها.' } : { ok: true, detail: '' };
 }
 
-function setup_() {
+// رابط تطبيق الويب يُحفظ بالإعدادات (علنية) ليعرفه تطبيق كل عميل دون ضبط يدوي
+function publishScriptUrl_(clientUrl) {
+  var url = '';
+  try { url = String(ScriptApp.getService().getUrl() || ''); } catch (e) {}
+  if (!SCRIPT_URL_RE.test(url)) url = String(clientUrl || '');
+  if (!SCRIPT_URL_RE.test(url)) return '';
+  setSetting_('script_url', url, descFor_('script_url'));
+  return url;
+}
+
+function setup_(clientUrl) {
   var checks = [];
   function add(key, label, ok, detail) { checks.push({ key: key, label: label, ok: !!ok, detail: detail || '' }); }
 
@@ -871,6 +898,12 @@ function setup_() {
     folderUrl = f.getUrl();
     add('folder', 'مجلد الصور جاهز ومشارَك للعرض', true, folderUrl);
   } catch (e) { add('folder', 'مجلد الصور', false, e.message); }
+
+  try {
+    var pub = publishScriptUrl_(clientUrl);
+    add('scriptUrl', pub ? 'رابط السكربت منشور للعملاء (ليسجّلوا طلباتهم)' : 'رابط السكربت للعملاء', !!pub,
+      pub ? '' : 'افتح لوحة التحكم من التطبيق ثم أعد "إعداد المتجر تلقائياً" ليُنشر الرابط.');
+  } catch (e) { add('scriptUrl', 'رابط السكربت للعملاء', false, e.message); }
 
   var ordersUrl = '';
   try {
@@ -914,6 +947,10 @@ function diagnose_() {
     var shared = acc === DriveApp.Access.ANYONE_WITH_LINK || acc === DriveApp.Access.ANYONE;
     add('sheetShare', 'مشاركة الجدول للعملاء (قراءة)', shared, shared ? '' : 'اضغط "إعداد المتجر تلقائياً"');
   } catch (e) { add('sheetShare', 'مشاركة الجدول', false, e.message); }
+  try {
+    var su = String(settings.script_url || '');
+    add('scriptUrl', 'رابط السكربت منشور للعملاء (ليسجّلوا طلباتهم)', SCRIPT_URL_RE.test(su), SCRIPT_URL_RE.test(su) ? '' : 'اضغط "إعداد المتجر تلقائياً" أو "نشر الرابط للعملاء".');
+  } catch (e) { add('scriptUrl', 'رابط السكربت للعملاء', false, e.message); }
   try {
     var f = folder_();
     add('folder', 'مجلد الصور', true, f.getUrl());
