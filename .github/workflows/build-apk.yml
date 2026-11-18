@@ -4,11 +4,18 @@ on:
   push:
     branches: [main, master]
   workflow_dispatch:
+    inputs:
+      store:
+        description: 'اسم مجلد المتجر داخل stores (اتركه فارغاً للمتجر الافتراضي أيلول)'
+        required: false
+        default: ''
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      STORE: ${{ inputs.store }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,6 +31,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Setup Python (for icons)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: pip install pillow
+
       - name: Prepare Android SDK (preinstalled on runner)
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -32,13 +47,13 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Build web app
+      - name: Build web app (brand, icons, name)
         run: npm run build
 
       - name: Add Android project
         run: npx cap add android
 
-      - name: Customize Android (icon, keyboard)
+      - name: Customize Android (icon, keyboard, location)
         run: node customize-android.mjs
         continue-on-error: true
 
@@ -54,7 +69,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: khodra-market-apk
+          name: apk-${{ inputs.store || 'default' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
