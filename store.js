@@ -1,8 +1,8 @@
-import { SHEET_ID, CACHE_KEY, DEFAULT_CATEGORIES } from './config'
+import { SHEET_ID, CACHE_KEY, DEFAULT_CATEGORIES, BRAND_CFG } from './config'
 import { isScriptUrl } from './scriptApi'
 
-export const BRAND = { name: 'أيلول', tag: 'للتسوق' }
-export const DEFAULT_SHOP_NAME = `${BRAND.name} ${BRAND.tag}`
+export const BRAND = { name: BRAND_CFG.brandName, tag: BRAND_CFG.brandTag }
+export const DEFAULT_SHOP_NAME = BRAND.tag ? `${BRAND.name} ${BRAND.tag}` : BRAND.name
 
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
 
@@ -240,7 +240,8 @@ export function normalizeSettings(raw = {}) {
     storePhone: clean(raw.store_phone),
     storeAddress: clean(raw.store_address),
     storeLogo: clean(raw.store_logo),
-    primaryColor: isHexColor(color) && luminance(color) < 0.55 ? color : '',
+    // لون المتجر من لوحة التحكم، وإلا اللون الافتراضي المضبوط عند البناء (brand.json)، وإلا الأخضر
+    primaryColor: isHexColor(color) && luminance(color) < 0.55 ? color : (isHexColor(BRAND_CFG.primaryColor) && luminance(BRAND_CFG.primaryColor) < 0.55 ? BRAND_CFG.primaryColor : ''),
     storeId: clean(raw.store_id),
     scriptUrl: isScriptUrl(clean(raw.script_url)) ? clean(raw.script_url) : '',
     whatsapp: extractWhatsappNumber(raw.shop_whatsapp),

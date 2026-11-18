@@ -6,7 +6,8 @@ import ProductImage from './ProductImage'
 import { api, compressImage, errMessage, getScriptUrl, setScriptUrl, isScriptUrl, setToken } from './scriptApi'
 import { isHexColor, luminance, parseSheetId, hasSheetOverride, setSheetOverride, sheetEditUrl, readCache, fmtTime } from './store'
 import { openExternal, openWhatsApp, waNumberFrom, copyText } from './external'
-import { BRAND } from './store'
+import { DEFAULT_SHOP_NAME } from './store'
+import { BRAND_CFG } from './config'
 
 const inputCls = 'w-full h-12 rounded-2xl border-2 border-stone-200 bg-white px-4 text-base outline-none focus:border-primary transition'
 const SWATCHES = ['#2E6E48', '#1B5E20', '#00695C', '#0D47A1', '#4A148C', '#B71C1C', '#BF360C', '#37474F']
@@ -90,18 +91,18 @@ export function IdentityTab({ data, patchData, toast, onChanged }) {
           <div className="w-12 h-12 rounded-2xl bg-white flex items-center justify-center overflow-hidden shrink-0" style={{ color: previewColor }}>
             {logoSrc
               ? (newLogo ? <img src={logoSrc} alt="" className="w-full h-full object-contain" /> : <ProductImage src={logoSrc} alt="" contain className="w-full h-full" iconSize={22} />)
-              : <CloudRain size={26} />}
+              : BRAND_CFG.rain ? <CloudRain size={26} /> : <Store size={24} />}
           </div>
           <div className="min-w-0">
-            <p className="font-brand text-3xl leading-none truncate">{f.store_name.trim() || `${BRAND.name} ${BRAND.tag}`}</p>
+            <p className="font-brand text-3xl leading-none truncate">{f.store_name.trim() || DEFAULT_SHOP_NAME}</p>
             {f.store_desc.trim() && <p className="text-white/80 text-xs mt-1 truncate">{f.store_desc}</p>}
           </div>
         </div>
       </div>
 
       <div className="rounded-3xl bg-white border border-stone-200 p-4 space-y-3">
-        <Field label="اسم المتجر" hint="فارغ = أيلول للتسوق">
-          <input value={f.store_name} onChange={(e) => set('store_name', e.target.value)} maxLength={60} placeholder="أيلول للتسوق" className={inputCls} />
+        <Field label="اسم المتجر" hint={`فارغ = ${DEFAULT_SHOP_NAME}`}>
+          <input value={f.store_name} onChange={(e) => set('store_name', e.target.value)} maxLength={60} placeholder={DEFAULT_SHOP_NAME} className={inputCls} />
         </Field>
 
         <div>

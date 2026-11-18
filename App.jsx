@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Search, CloudRain, Droplet } from 'lucide-react'
+import { ShoppingCart, RefreshCw, WifiOff, X, AlertTriangle, Clock, Code2, Search, CloudRain, Droplet, Store } from 'lucide-react'
 import DeveloperSheet from './DeveloperSheet'
 import Admin from './Admin'
+import { BRAND_CFG } from './config'
 import { getToken } from './scriptApi'
 import { flushOutbox } from './outbox'
 import ProductImage from './ProductImage'
@@ -243,14 +244,14 @@ export default function App() {
     <div className="h-full flex flex-col">
       {/* Header */}
       <header className="shrink-0 leaf-bg text-white pt-[env(safe-area-inset-top)] rounded-b-[2rem] shadow-lg shadow-primary/20 relative z-20 overflow-hidden">
-        <div className="rain" aria-hidden="true" />
+        {BRAND_CFG.rain && <div className="rain" aria-hidden="true" />}
         <div className="relative max-w-6xl mx-auto w-full px-4 md:px-8 pt-4 pb-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-12 h-12 rounded-2xl bg-white text-primary shadow-sm flex items-center justify-center shrink-0 overflow-hidden">
                 {settings.storeLogo
                   ? <ProductImage src={settings.storeLogo} alt="" contain iconSize={22} className="w-full h-full" />
-                  : <CloudRain size={27} />}
+                  : BRAND_CFG.rain ? <CloudRain size={27} /> : <Store size={26} />}
               </div>
               <div className="min-w-0">
                 {settings.storeName ? (
@@ -258,10 +259,12 @@ export default function App() {
                 ) : (
                   <div className="flex items-end gap-2 leading-none">
                     <h1 className="font-brand text-[2.1rem] md:text-5xl text-white leading-none pt-1 drop-shadow-sm">{BRAND.name}</h1>
-                    <span className="font-display font-semibold text-sm md:text-base text-white/95 pb-1 flex items-center gap-1">
-                      <Droplet size={11} className="drop-bob fill-white" />
-                      {BRAND.tag}
-                    </span>
+                    {BRAND.tag && (
+                      <span className="font-display font-semibold text-sm md:text-base text-white/95 pb-1 flex items-center gap-1">
+                        {BRAND_CFG.rain && <Droplet size={11} className="drop-bob fill-white" />}
+                        {BRAND.tag}
+                      </span>
+                    )}
                   </div>
                 )}
                 <p className="text-white/80 text-xs md:text-sm mt-1 truncate">

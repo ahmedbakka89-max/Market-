@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>صانع هوية المتجر</title>
+<style>
+  :root { --g:#2E6E48; --bg:#F3F7F0; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Tahoma, sans-serif; background:var(--bg); color:#222; line-height:1.6; }
+  main { max-width: 560px; margin: 0 auto; padding: 16px 16px 48px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; color: var(--g); }
+  p.lead { margin: 0 0 16px; color:#555; font-size:14px; }
+  .card { background:#fff; border:1px solid #e5e7e2; border-radius:20px; padding:16px; margin-bottom:14px; }
+  label { display:block; font-size:14px; color:#444; margin: 12px 0 4px; }
+  label:first-child { margin-top:0; }
+  input[type=text], input[type=url] { width:100%; height:46px; border:2px solid #e2e5df; border-radius:14px; padding:0 12px; font-size:16px; background:#fff; }
+  input:focus { outline:none; border-color:var(--g); }
+  .hint { font-size:12px; color:#888; margin-top:3px; }
+  .err { font-size:13px; color:#b91c1c; margin-top:4px; min-height:0; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .sw { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .sw button { width:38px; height:38px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1px #ccc; cursor:pointer; }
+  .sw button.on { box-shadow:0 0 0 3px #222; }
+  .tog { display:flex; align-items:center; gap:10px; background:#f5f7f3; border-radius:14px; padding:12px; cursor:pointer; user-select:none; }
+  .tog input { width:22px; height:22px; accent-color: var(--g); }
+  .icon-box { display:flex; align-items:center; gap:14px; }
+  .icon-box canvas { width:92px; height:92px; border-radius:20px; background:#eee; border:1px solid #ddd; }
+  button.main, a.main { display:flex; align-items:center; justify-content:center; width:100%; height:50px; border:0; border-radius:14px; background:var(--g); color:#fff; font-size:16px; font-weight:700; cursor:pointer; text-decoration:none; margin-top:10px; }
+  button.alt { width:100%; height:46px; border:2px solid #d5dad2; border-radius:14px; background:#fff; color:#333; font-size:15px; font-weight:600; cursor:pointer; margin-top:8px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  pre { direction:ltr; text-align:left; background:#0f172a; color:#e2e8f0; border-radius:14px; padding:12px; font-size:12px; overflow-x:auto; margin:8px 0 0; white-space:pre-wrap; word-break:break-all; }
+  ol { padding-right:20px; margin:8px 0 0; font-size:14px; }
+  ol li { margin-bottom:8px; }
+  code { background:#eef1ec; padding:1px 6px; border-radius:6px; direction:ltr; unicode-bidi:embed; font-size:13px; }
+  .ok { color:var(--g); font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>صانع هوية المتجر</h1>
+  <p class="lead">عبّي البيانات، ونزّل ملفين (brand.json والأيقونة) وارفعهما على GitHub. لا حاجة لكتابة أي كود.</p>
+
+  <div class="card">
+    <label>اسم مجلد المتجر (إنجليزي بدون مسافات)</label>
+    <input id="folder" type="text" dir="ltr" value="noor" autocomplete="off">
+    <div class="hint">مثل: noor أو alamal. سيكون المجلد stores/<span dir="ltr" id="folderEcho">noor</span></div>
+    <div class="err" id="eFolder"></div>
+
+    <label>اسم التطبيق تحت الأيقونة على الموبايل</label>
+    <input id="appName" type="text" value="سوبر ماركت النور">
+    <div class="err" id="eAppName"></div>
+
+    <label>الاسم الظاهر داخل التطبيق (حتى يضع المالك اسمه من لوحة التحكم)</label>
+    <input id="brandName" type="text" value="النور">
+    <div class="err" id="eBrandName"></div>
+
+    <label>وصف قصير بجانب الاسم (اختياري)</label>
+    <input id="brandTag" type="text" placeholder="مثل: للتسوق">
+
+    <label>معرّف التطبيق (appId)</label>
+    <input id="appId" type="text" dir="ltr" value="com.noor.market" autocomplete="off">
+    <div class="hint">يميّز التطبيق عن غيره. أحرف إنجليزية صغيرة وأرقام ونقاط، مثل com.noor.market</div>
+    <div class="err" id="eAppId"></div>
+
+    <label>رابط جدول Google Sheets الخاص بالمتجر</label>
+    <input id="sheet" type="url" dir="ltr" placeholder="https://docs.google.com/spreadsheets/d/.../edit">
+    <div class="hint" id="sheetEcho">يُستخرج المعرّف تلقائياً من الرابط.</div>
+    <div class="err" id="eSheet"></div>
+  </div>
+
+  <div class="card">
+    <label>اللون الرئيسي للتطبيق (اختياري)</label>
+    <div class="sw" id="swatches"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="color" type="text" dir="ltr" placeholder="#0D47A1 (فارغ = الأخضر الافتراضي)" maxlength="7" autocomplete="off">
+    </div>
+    <div class="err" id="eColor"></div>
+
+    <label style="margin-top:14px">المطر المتحرك في الشريط العلوي</label>
+    <div class="tog" id="rainTog"><input type="checkbox" id="rain"><span>تفعيل المطر (طابع أيلول). أوقفه لبقية المتاجر.</span></div>
+  </div>
+
+  <div class="card">
+    <label>أيقونة التطبيق (صورة مربعة، الأفضل 1024×1024)</label>
+    <div class="icon-box">
+      <canvas id="prev" width="184" height="184"></canvas>
+      <div style="flex:1">
+        <input id="iconFile" type="file" accept="image/*" style="width:100%">
+        <div class="hint">تُقصّ تلقائياً من المنتصف وتُحوَّل إلى PNG بحجم 1024.</div>
+      </div>
+    </div>
+    <div class="err" id="eIcon"></div>
+  </div>
+
+  <div class="card">
+    <div class="ok" id="status"></div>
+    <pre id="json"></pre>
+    <button class="main" id="dlJson">تنزيل brand.json</button>
+    <button class="main" id="dlIcon" style="background:#1B5E20">تنزيل icon.png</button>
+    <button class="alt" id="copyJson">نسخ محتوى brand.json</button>
+  </div>
+
+  <div class="card">
+    <b>الخطوات بعد التنزيل (على GitHub)</b>
+    <ol>
+      <li>افتح المستودع ← <b>Add file</b> ← <b>Create new file</b>، واكتب الاسم: <code id="pathJson">stores/noor/brand.json</code> والصق المحتوى المنسوخ ← <b>Commit</b>.</li>
+      <li>ادخل المجلد <code id="pathDir">stores/noor</code> ← <b>Add file</b> ← <b>Upload files</b> وارفع <code>icon.png</code> ← <b>Commit</b>.</li>
+      <li>تبويب <b>Actions</b> ← <b>Build APK</b> ← <b>Run workflow</b> ← في خانة المتجر اكتب <code id="pathStore">noor</code> ← <b>Run workflow</b>.</li>
+      <li>بعد النجاح نزّل الـ APK من <b>Artifacts</b> (اسمه apk-<span dir="ltr" id="artName">noor</span>).</li>
+    </ol>
+  </div>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var SW = ['#2E6E48', '#1B5E20', '#00695C', '#0D47A1', '#4A148C', '#B71C1C', '#BF360C', '#37474F'];
+  var iconBlob = null;
+
+  // ألوان جاهزة
+  SW.forEach(function (c) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', c);
+    b.onclick = function () { $('color').value = c; render(); };
+    $('swatches').appendChild(b);
+  });
+  $('rain').checked = false;
+  $('rainTog').onclick = function (e) { if (e.target.tagName !== 'INPUT') $('rain').checked = !$('rain').checked; render(); };
+
+  function sheetId(v) {
+    v = (v || '').trim();
+    var m = v.match(/\/d\/([a-zA-Z0-9_-]{20,})/);
+    if (m) return m[1];
+    return /^[a-zA-Z0-9_-]{20,}$/.test(v) ? v : '';
+  }
+
+  // أخطاء نفس قواعد سكربت البناء
+  function validate() {
+    var e = {};
+    var folder = $('folder').value.trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(folder)) e.folder = 'استخدم أحرفاً إنجليزية وأرقاماً وشرطة فقط (حتى 40).';
+    if (!$('appName').value.trim()) e.appName = 'اكتب اسم التطبيق.';
+    if (!$('brandName').value.trim()) e.brandName = 'اكتب الاسم الظاهر داخل التطبيق.';
+    if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test($('appId').value.trim())) e.appId = 'مثال صحيح: com.noor.market';
+    if (!sheetId($('sheet').value)) e.sheet = 'الصق رابط الجدول كاملاً (فيه /d/.../edit).';
+    var col = $('color').value.trim();
+    if (col && !/^#[0-9a-fA-F]{6}$/.test(col)) e.color = 'الصيغة #RRGGBB مثل #0D47A1.';
+    return e;
+  }
+
+  function render() {
+    var errs = validate();
+    var show = { folder: 'eFolder', appName: 'eAppName', brandName: 'eBrandName', appId: 'eAppId', sheet: 'eSheet', color: 'eColor' };
+    Object.keys(show).forEach(function (k) { $(show[k]).textContent = (errs[k] && touched[k]) ? errs[k] : ''; });
+    var folder = $('folder').value.trim() || 'store';
+    $('folderEcho').textContent = folder;
+    $('pathJson').textContent = 'stores/' + folder + '/brand.json';
+    $('pathDir').textContent = 'stores/' + folder;
+    $('pathStore').textContent = folder;
+    $('artName').textContent = folder;
+    var id = sheetId($('sheet').value);
+    $('sheetEcho').textContent = id ? 'معرّف الجدول: ' + id : 'يُستخرج المعرّف تلقائياً من الرابط.';
+    var obj = {
+      appName: $('appName').value.trim(),
+      appId: $('appId').value.trim(),
+      sheetId: id,
+      brandName: $('brandName').value.trim(),
+      brandTag: $('brandTag').value.trim(),
+      rain: $('rain').checked,
+      primaryColor: $('color').value.trim()
+    };
+    var text = JSON.stringify(obj, null, 2);
+    $('json').textContent = text;
+    var valid = Object.keys(errs).length === 0;
+    $('status').textContent = valid ? '✓ البيانات صحيحة' : 'أكمل الحقول المطلوبة';
+    $('dlJson').disabled = !valid;
+    $('copyJson').disabled = !valid;
+    $('dlIcon').disabled = !iconBlob;
+    document.querySelectorAll('.sw button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('aria-label').toLowerCase() === $('color').value.trim().toLowerCase()); });
+    return { valid: valid, text: text, folder: folder };
+  }
+
+  var touched = {};
+  ['folder', 'appName', 'brandName', 'appId', 'sheet', 'color'].forEach(function (k) {
+    var el = $(k);
+    el.addEventListener('input', function () { touched[k] = true; if (k === 'folder' && !touched.appId) { $('appId').value = 'com.' + (el.value.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'store').replace(/^(\d)/, 'store$1') + '.market'; } render(); });
+  });
+  $('brandTag').addEventListener('input', render);
+
+  function save(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+
+  $('dlJson').onclick = function () { var r = render(); if (r.valid) save(new Blob([r.text + '\n'], { type: 'application/json' }), 'brand.json'); };
+  $('dlIcon').onclick = function () { if (iconBlob) save(iconBlob, 'icon.png'); };
+  $('copyJson').onclick = function () {
+    var r = render(); if (!r.valid) return;
+    var done = function () { $('copyJson').textContent = '✓ تم النسخ'; setTimeout(function () { $('copyJson').textContent = 'نسخ محتوى brand.json'; }, 1800); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(r.text).then(done, fallback);
+    else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea'); ta.value = r.text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {} ta.remove();
+    }
+  };
+
+  // الأيقونة: قص مربع من المنتصف ← 1024 PNG
+  $('iconFile').addEventListener('change', function () {
+    var f = this.files && this.files[0]; $('eIcon').textContent = '';
+    if (!f) return;
+    var img = new Image();
+    img.onload = function () {
+      var s = Math.min(img.naturalWidth, img.naturalHeight);
+      if (s < 192) $('eIcon').textContent = 'الصورة صغيرة (' + img.naturalWidth + '×' + img.naturalHeight + '). الأفضل 512×512 أو أكبر.';
+      var c = document.createElement('canvas'); c.width = c.height = 1024;
+      var x = c.getContext('2d');
+      x.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, 1024, 1024);
+      var p = $('prev').getContext('2d'); p.clearRect(0, 0, 184, 184); p.drawImage(c, 0, 0, 184, 184);
+      c.toBlob(function (b) { iconBlob = b; render(); }, 'image/png');
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = function () { $('eIcon').textContent = 'تعذّر فتح الصورة. اختر ملف PNG أو JPG.'; iconBlob = null; render(); };
+    img.src = URL.createObjectURL(f);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

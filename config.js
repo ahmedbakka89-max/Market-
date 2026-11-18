@@ -2,10 +2,26 @@
 //  إعدادات المتجر — غيّرها هنا فقط عند بناء نسخة لمتجر جديد
 // ============================================================
 
-// معرّف جدول Google Sheets الذي يقرأ منه العملاء (الجزء بين /d/ و /edit في رابط الجدول)
-export const SHEET_ID = '110Ke8DvIviW_kxmtve-PrICAcRiRC2XYKzPDKhDO5xc'
-// رابط السكربت (تطبيق الويب المنشور). اتركه فارغاً ليُدخله صاحب المتجر من لوحة التحكم
-export const DEFAULT_SCRIPT_URL = ''
+// هوية المتجر تأتي من brand.json (أو stores/<متجر>/brand.json) وقت البناء. لا تعدّلها هنا.
+// القيم الافتراضية أدناه تُستخدم فقط عند التشغيل خارج عملية البناء.
+const B = typeof __BRAND__ !== 'undefined' ? __BRAND__ : {}
+export const BRAND_CFG = {
+  appName: 'أيلول للتسوق',
+  appId: 'com.khodra.market',
+  sheetId: '110Ke8DvIviW_kxmtve-PrICAcRiRC2XYKzPDKhDO5xc',
+  scriptUrl: '',
+  brandName: 'أيلول',
+  brandTag: 'للتسوق',
+  rain: true,
+  primaryColor: '',
+  ...B,
+}
+
+// معرّف جدول Google Sheets الذي يقرأ منه العملاء
+export const SHEET_ID = BRAND_CFG.sheetId
+
+// رابط السكربت (اختياري: يُنشر تلقائياً من لوحة التحكم)
+export const DEFAULT_SCRIPT_URL = BRAND_CFG.scriptUrl
 
 // معلومات المطور (قسم "عن التطبيق والمطور")
 export const DEVELOPER = {
